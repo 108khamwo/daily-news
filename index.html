@@ -6,10 +6,10 @@
     <title>รวมข่าวรายวัน CM108</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico?v=0167">
     <link rel="shortcut icon" href="favicon.ico?v=0167">
-    <meta name="cm108-dashboard-version" content="0.1.116">
+    <meta name="cm108-dashboard-version" content="0.1.117">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.116';
+        const CURRENT_DASHBOARD_VERSION = '0.1.117';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -825,7 +825,7 @@ const FB_MONITOR_IP_FALLBACK_URL = 'http://192.168.1.102:8787';
 const FB_MONITOR_OLD_DEFAULT_URL = 'http://192.168.1.7:8787';
 const FB_MONITOR_URL = FB_MONITOR_MDNS_URL;
 // v0.1.75: Cloud fallback used only when the Local Monitor cannot be reached.
-// This is the existing Google Apps Script viewer; login remains enforced inside Google.
+// Remote headlines use a read-only endpoint. Management stays in Apps Script.
 const FB_MONITOR_REMOTE_DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbymdnOF5LRlctMC4dQRha9gOHpUgSvogyIGLj0AP79qFNTcTfeiDPpENMYRtgE21y-5YQ/exec';
 const FB_MONITOR_REMOTE_FRAME_TOKEN = (() => {
     try {
@@ -842,73 +842,11 @@ const getFacebookMonitorRemoteUrl = () => {
         return String(localStorage.getItem('fb_monitor_remote_url') || FB_MONITOR_REMOTE_DEFAULT_URL).trim();
     } catch (e) { return FB_MONITOR_REMOTE_DEFAULT_URL; }
 };
-const FB_MONITOR_REMOTE_DASH_TOKEN_KEY = 'cm108_remote_dashboard_token_v1';
-const FB_MONITOR_REMOTE_DASH_TOKEN_COOKIE = 'cm108_remote_dashboard_token_backup_v1';
-const parseFacebookMonitorRemoteTokenExpiry = token => {
-    try {
-        const exp = Number(String(token || '').split('.')[0] || 0);
-        return Number.isFinite(exp) ? exp : 0;
-    } catch (e) { return 0; }
-};
-const readFacebookMonitorRemoteTokenCookie = () => {
-    try {
-        const prefix = FB_MONITOR_REMOTE_DASH_TOKEN_COOKIE + '=';
-        const hit = String(document.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(prefix));
-        return hit ? decodeURIComponent(hit.slice(prefix.length)) : '';
-    } catch (e) { return ''; }
-};
-const writeFacebookMonitorRemoteTokenCookie = token => {
-    try {
-        const clean = String(token || '');
-        if (!clean) return;
-        const exp = parseFacebookMonitorRemoteTokenExpiry(clean);
-        const maxAge = exp > Date.now() ? Math.max(60, Math.floor((exp - Date.now()) / 1000)) : 0;
-        if (!maxAge) return;
-        document.cookie = `${FB_MONITOR_REMOTE_DASH_TOKEN_COOKIE}=${encodeURIComponent(clean)}; Max-Age=${Math.min(maxAge, 90*24*60*60)}; Path=/; SameSite=Lax; Secure`;
-    } catch (e) { }
-};
-const clearFacebookMonitorRemoteTokenCookie = () => {
-    try { document.cookie = `${FB_MONITOR_REMOTE_DASH_TOKEN_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; Secure`; } catch (e) { }
-};
-const loadFacebookMonitorRemoteToken = () => {
-    try {
-        const local = String(localStorage.getItem(FB_MONITOR_REMOTE_DASH_TOKEN_KEY) || '');
-        const backup = readFacebookMonitorRemoteTokenCookie();
-        const token = local || backup;
-        const exp = parseFacebookMonitorRemoteTokenExpiry(token);
-        if (token && exp && exp > Date.now()) {
-            if (!local) {
-                try { localStorage.setItem(FB_MONITOR_REMOTE_DASH_TOKEN_KEY, token); } catch (e) { }
-            }
-            return token;
-        }
-        if (token) {
-            try { localStorage.removeItem(FB_MONITOR_REMOTE_DASH_TOKEN_KEY); } catch (e) { }
-            clearFacebookMonitorRemoteTokenCookie();
-        }
-        return '';
-    } catch (e) { return readFacebookMonitorRemoteTokenCookie(); }
-};
-const saveFacebookMonitorRemoteToken = token => {
-    const clean = String(token || '');
-    if (!clean) return;
-    try { localStorage.setItem(FB_MONITOR_REMOTE_DASH_TOKEN_KEY, clean); } catch (e) { }
-    writeFacebookMonitorRemoteTokenCookie(clean);
-};
-const clearFacebookMonitorRemoteToken = () => {
-    try { localStorage.removeItem(FB_MONITOR_REMOTE_DASH_TOKEN_KEY); } catch (e) { }
-    clearFacebookMonitorRemoteTokenCookie();
-};
-const isExplicitFacebookMonitorRemoteAuthFailure = data => {
-    const code = String(data && (data.error || data.code) || '').toUpperCase();
-    return ['SESSION_EXPIRED','TOKEN_EXPIRED','INVALID_TOKEN','INVALID_SESSION','AUTH_REQUIRED','UNAUTHENTICATED']
-        .some(x => code.includes(x));
-};
 const FB_MONITOR_CONNECTION_MODE_KEY = 'fb_monitor_connection_mode_v1';
 const normalizeFacebookMonitorConnectionMode = value => ['auto','lan','google'].includes(String(value || '').toLowerCase()) ? String(value).toLowerCase() : 'auto';
 const getFacebookMonitorConnectionMode = () => { try { return normalizeFacebookMonitorConnectionMode(localStorage.getItem(FB_MONITOR_CONNECTION_MODE_KEY) || 'auto'); } catch (e) { return 'auto'; } };
 const saveFacebookMonitorConnectionMode = mode => { try { localStorage.setItem(FB_MONITOR_CONNECTION_MODE_KEY, normalizeFacebookMonitorConnectionMode(mode)); } catch (e) { } };
-const FB_MONITOR_REMOTE_CACHE_KEY = 'cm108_remote_feed_cache_v1';
+const FB_MONITOR_REMOTE_CACHE_KEY = 'cm108_remote_public_sidebar_v117';
 const FB_MONITOR_REMOTE_HISTORY_CACHE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
 const loadFacebookMonitorRemoteCache = () => {
     try {
@@ -926,7 +864,7 @@ const remoteCacheSettingsMatch = (cache, limit, displayHours, historyHours) => !
     Number(cache.displayLimit) === Number(limit) &&
     Number(cache.displayHours) === Number(displayHours) &&
     Number(cache.historyHours) === Number(historyHours);
-// v0.1.86: Google Remote uses the same JSONP auth/feed path on every browser.
+// v0.1.86: Google Remote uses the same JSONP read-only feed path on every browser.
 // Android POST/iframe bridge was removed after diagnostics showed consistent bridge timeouts.
 const FB_MONITOR_REMOTE_JSONP_QUEUES = new Map();
 const sleepFacebookMonitorRemote = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -993,83 +931,26 @@ const fetchFacebookMonitorRemoteJsonpNamed = (callbackName, params = {}, timeout
     }).catch(() => {});
     return task;
 };
-const fetchFacebookMonitorRemoteJsonp = (params = {}, timeoutMs = 45000) => {
-    const api = String(params && params.api || '');
-    const callbackName = api === 'auth_challenge' ? 'cm108AuthChallengeV186'
-        : api === 'auth_login' ? 'cm108AuthLoginV186'
-        : 'cm108RemoteJsonpV186';
-    return fetchFacebookMonitorRemoteJsonpNamed(callbackName, params, timeoutMs);
-};
-const base64UrlFromBytes = bytes => {
-    let binary = '';
-    bytes.forEach(b => { binary += String.fromCharCode(b); });
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-};
-const makeFacebookMonitorRemoteProof = async (password, challenge) => {
-    if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
-        throw new Error('เบราว์เซอร์นี้ไม่รองรับระบบ Login ที่ปลอดภัย');
-    }
-    const enc = new TextEncoder();
-    const key = await crypto.subtle.importKey(
-        'raw', enc.encode(String(password || '')),
-        { name:'HMAC', hash:'SHA-256' }, false, ['sign']
-    );
-    const signature = await crypto.subtle.sign('HMAC', key, enc.encode(String(challenge || '')));
-    return base64UrlFromBytes(new Uint8Array(signature));
-};
-const loginFacebookMonitorRemoteDirect = async (password, remember = true) => {
-    // v0.1.86: one login path for iOS / Android / desktop.
-    // The Android POST bridge is intentionally no longer used. Live diagnostic
-    // proved JSONP challenge + proof login works on Android, while the bridge
-    // consistently times out in Chromium/WebView.
-    const challengeData = await fetchFacebookMonitorRemoteJsonp(
-        { api:'auth_challenge' }, 45000
-    );
-    if (!challengeData || !challengeData.ok || !challengeData.challenge) {
-        throw new Error(String(challengeData && (challengeData.message || challengeData.error) || 'ขอรหัสยืนยันจาก Google ไม่สำเร็จ'));
-    }
-    if (Number(challengeData.protocol_version || 0) < 8) {
-        throw new Error('Google Apps Script ยังเป็นรุ่นเก่า กรุณา Deploy v0.1.86 เป็น New version');
-    }
-    const proof = await makeFacebookMonitorRemoteProof(password, challengeData.challenge);
-    const loginData = await fetchFacebookMonitorRemoteJsonp({
-        api:'auth_login',
-        challenge:challengeData.challenge,
-        proof:proof,
-        remember:remember ? '1' : '0'
-    }, 45000);
-    if (!loginData || !loginData.ok || !loginData.token) {
-        const code = String(loginData && loginData.error || '');
-        if (code === 'INVALID_PASSWORD') throw new Error('รหัสผ่านไม่ถูกต้อง');
-        if (code === 'CHALLENGE_EXPIRED') throw new Error('คำขอเข้าสู่ระบบหมดอายุ กรุณาลองอีกครั้ง');
-        throw new Error(String(loginData && (loginData.message || loginData.error) || 'เข้าสู่ระบบ Google Remote ไม่สำเร็จ'));
-    }
-    return loginData;
-};
-
-const fetchFacebookMonitorRemoteFeed = (token, pageSize = null, offset = 0, fast = false, timeoutMs = 45000, maxAttempts = 3) => {
-    if (!token) return Promise.reject(new Error('REMOTE_LOGIN_REQUIRED'));
+const fetchFacebookMonitorRemoteFeed = (pageSize = null, offset = 0, fast = false, timeoutMs = 45000, maxAttempts = 3) => {
     // v0.1.104: latest 15 and history-page requests use separate JSONP callbacks,
     // so a slow history refresh never blocks the lightweight latest-news poll.
-    const params = { api:'feed', token:String(token), compact:'1' };
+    const params = { api:'public_feed' };
     if (pageSize !== null && pageSize !== undefined) params.page_size = String(pageSize);
     if (offset) params.offset = String(offset);
     if (fast) params.fast = '1';
     return fetchFacebookMonitorRemoteJsonpNamed(fast ? 'cm108RemoteFeedFastV104' : 'cm108RemoteFeedFullV104', params, timeoutMs, maxAttempts);
 };
 let FB_MONITOR_REMOTE_WAKE_SEQ = 0;
-const fetchFacebookMonitorRemoteFeedWake = (token, pageSize = 15, timeoutMs = 18000) => {
-    if (!token) return Promise.reject(new Error('REMOTE_LOGIN_REQUIRED'));
+const fetchFacebookMonitorRemoteFeedWake = (pageSize = 15, timeoutMs = 18000) => {
     // v0.1.107: a backgrounded browser can leave the fixed fast-feed JSONP
     // callback queued behind a suspended request. Use a one-off callback when
     // the page wakes so the newest news is not forced to wait for that queue.
-    const params = { api:'feed', token:String(token), compact:'1', page_size:String(pageSize), fast:'1' };
+    const params = { api:'public_feed', page_size:String(pageSize), fast:'1' };
     const callback = `cm108RemoteFeedWakeV107_${Date.now()}_${++FB_MONITOR_REMOTE_WAKE_SEQ}`;
     return fetchFacebookMonitorRemoteJsonpOnce(callback, params, timeoutMs);
 };
-const fetchFacebookMonitorRemoteCount = token => {
-    if (!token) return Promise.reject(new Error('REMOTE_LOGIN_REQUIRED'));
-    return fetchFacebookMonitorRemoteJsonpNamed('cm108RemoteFeedCountV104', {api:'feed_count',token:String(token)}, 25000, 2);
+const fetchFacebookMonitorRemoteCount = () => {
+    return fetchFacebookMonitorRemoteJsonpNamed('cm108RemoteFeedCountV104', {api:'public_count'}, 25000, 2);
 };
 const fetchFacebookMonitorRemoteNetworkHint = () =>
     fetchFacebookMonitorRemoteJsonpNamed('cm108RemoteNetworkHintV186', { api:'network_hint' }, 45000);
@@ -1492,13 +1373,10 @@ const FacebookLatestTicker = () => {
     const [remoteProgressLoading, setRemoteProgressLoading] = useState(false);
     const [remoteProgressLoaded, setRemoteProgressLoaded] = useState(() => (loadFacebookMonitorRemoteCache()?.items || []).length);
     const [remoteProgressTotal, setRemoteProgressTotal] = useState(() => { const c=loadFacebookMonitorRemoteCache(); const n=Number(c && (c.targetCount ?? c.availableCount ?? c.retainedCount)); return Number.isFinite(n) && n > 0 ? n : null; });
-    const [remoteAuthState, setRemoteAuthState] = useState(() => { const token=loadFacebookMonitorRemoteToken(); const cache=loadFacebookMonitorRemoteCache(); return token ? (cache && cache.items && cache.items.length ? 'ready' : 'loading') : 'login'; });
+    const [remoteFeedState, setRemoteFeedState] = useState(() => loadFacebookMonitorRemoteCache()?.items?.length ? 'ready' : 'loading');
     const [remoteUpdatedAt, setRemoteUpdatedAt] = useState(null);
     const [remotePresence, setRemotePresence] = useState(() => loadFacebookMonitorRemoteCache()?.presence || { online: null, systemOnline: null, updateEnabled: null, lastSeenAt: null, lastRunAt: null, activeDeviceType: null, activeState: null, cycleCount: 0, currentCycleNumber: 0, currentPage: '', runTotalPages: 0, runCompletedPages: 0, nextRunAt: null });
     const [remoteError, setRemoteError] = useState('');
-    const [remotePassword, setRemotePassword] = useState('');
-    const [remoteRemember, setRemoteRemember] = useState(true);
-    const [remoteLoginBusy, setRemoteLoginBusy] = useState(false);
     const [floatingTarget, setFloatingTarget] = useState(null);
     const [floatingMode, setFloatingMode] = useState('');
     const [readItemKeys, setReadItemKeys] = useState(() => loadFacebookMonitorReadKeys());
@@ -1524,7 +1402,7 @@ const FacebookLatestTicker = () => {
     const localReturnUrlRef = useRef(getFacebookMonitorReturnUrl());
     const floatingWindowRef = useRef(null);
     const remoteFloatingWindowRef = useRef(null);
-    const remoteTokenRef = useRef(loadFacebookMonitorRemoteToken());
+
     const remoteBackgroundSeqRef = useRef(0);
     const remoteBackgroundBusyRef = useRef(false);
     const remoteFastSeqRef = useRef(0);
@@ -1876,7 +1754,7 @@ const FacebookLatestTicker = () => {
     };
 
     const mapRemoteCloudItems = rows => (Array.isArray(rows) ? rows : []).map(x => ({
-        id: x.remote_key || x.external_id || x.permalink,
+        id: x.remote_key || x.external_id || x.permalink || [x.page_name,x.published_at,x.headline].join('|'),
         remote_key: x.remote_key,
         page_name: x.page_name || '',
         published_at: x.published_at || '',
@@ -1956,7 +1834,7 @@ const FacebookLatestTicker = () => {
         return {nextLimit,nextDisplayHours,nextHistoryHours,nextPresence,presenceLastRun,presenceLastSeen};
     };
 
-    const loadRemoteCloudHistory = async (token, seq, totalHint = null) => {
+    const loadRemoteCloudHistory = async (seq, totalHint = null) => {
         let lastMeta = null;
         let lastData = null;
         let exactItems = [];
@@ -1972,7 +1850,7 @@ const FacebookLatestTicker = () => {
             // lets progress continue even if the retained window contains
             // hundreds of posts.
             try {
-                const countData = await fetchFacebookMonitorRemoteCount(token);
+                const countData = await fetchFacebookMonitorRemoteCount();
                 if (seq !== remoteBackgroundSeqRef.current) return;
                 if (countData && countData.ok !== false) {
                     const n = Number(countData.target_count ?? countData.available_count ?? countData.total);
@@ -1991,18 +1869,17 @@ const FacebookLatestTicker = () => {
                 let data = null;
                 let firstError = null;
                 try {
-                    data = await fetchFacebookMonitorRemoteFeed(token, pageSize, offset, false, 35000, 2);
+                    data = await fetchFacebookMonitorRemoteFeed(pageSize, offset, false, 35000, 2);
                 } catch (e) {
                     firstError = e;
                 }
                 if (!data) {
                     await new Promise(resolve => setTimeout(resolve, 900));
                     if (seq !== remoteBackgroundSeqRef.current) return;
-                    data = await fetchFacebookMonitorRemoteFeed(token, pageSize, offset, false, 45000, 1)
+                    data = await fetchFacebookMonitorRemoteFeed(pageSize, offset, false, 45000, 1)
                         .catch(e => { throw firstError || e; });
                 }
-                if (!data || data.ok === false || data.authenticated === false) {
-                    if (isExplicitFacebookMonitorRemoteAuthFailure(data)) return;
+                if (!data || data.ok !== true || data.read_only !== true || !Array.isArray(data.items)) {
                     throw new Error(String(data && (data.error || data.message) || 'REMOTE_HISTORY_ERROR'));
                 }
                 if (seq !== remoteBackgroundSeqRef.current) return;
@@ -2019,7 +1896,7 @@ const FacebookLatestTicker = () => {
                 setRemoteItemsStable(exactItems);
                 setRemoteProgressLoaded(exactItems.length);
                 setRemoteUsingCache(false);
-                setRemoteAuthState('ready');
+                setRemoteFeedState('ready');
                 setRemoteError('');
 
                 if (!data.has_more) break;
@@ -2083,8 +1960,6 @@ const FacebookLatestTicker = () => {
     };
 
     const loadRemoteCloudFeed = async (silent = false, wake = false) => {
-        const token = remoteTokenRef.current || loadFacebookMonitorRemoteToken();
-        if (!token) { setRemoteAuthState('login'); setRemoteItems([]); return; }
         // A resumed interval can fire at the same moment as the wake request.
         // Never let that queued normal poll supersede the wake request.
         if (!wake && silent && remoteWakeBusyRef.current) return;
@@ -2097,7 +1972,7 @@ const FacebookLatestTicker = () => {
             setRemoteProgressLoading(false);
         }
         const cachedBefore = loadFacebookMonitorRemoteCache();
-        if (!silent) setRemoteAuthState(prev => (remoteItems.length || (cachedBefore && cachedBefore.items && cachedBefore.items.length)) ? 'ready' : 'loading');
+        if (!silent) setRemoteFeedState(prev => (remoteItems.length || (cachedBefore && cachedBefore.items && cachedBefore.items.length)) ? 'ready' : 'loading');
         const seq = silent ? remoteBackgroundSeqRef.current : ++remoteBackgroundSeqRef.current;
         const fastSeq = ++remoteFastSeqRef.current;
         try {
@@ -2106,19 +1981,16 @@ const FacebookLatestTicker = () => {
             // On wake, bypass the fixed callback queue that may still contain a
             // request suspended while the tab was in the background.
             const data = wake
-                ? await fetchFacebookMonitorRemoteFeedWake(token, 15, 9000)
-                : await fetchFacebookMonitorRemoteFeed(token, 15, 0, true, 35000, 2);
+                ? await fetchFacebookMonitorRemoteFeedWake(15, 9000)
+                : await fetchFacebookMonitorRemoteFeed(15, 0, true, 35000, 2);
             if (fastSeq !== remoteFastSeqRef.current) return;
-            if (!data || data.ok === false || data.authenticated === false) {
-                if (isExplicitFacebookMonitorRemoteAuthFailure(data)) {
-                    clearFacebookMonitorRemoteToken(); remoteTokenRef.current = ''; setRemoteAuthState('login'); setRemoteItems([]); setRemoteError(''); return null;
-                }
+            if (!data || data.ok !== true || data.read_only !== true || !Array.isArray(data.items)) {
                 throw new Error(String(data && (data.error || data.message) || 'REMOTE_ERROR'));
             }
             remoteLastClientSuccessAtRef.current = Date.now();
             const remoteMode = normalizeFacebookMonitorConnectionMode(data.connection_mode || data.monitor_connection_mode || getFacebookMonitorConnectionMode());
             if (data.connection_mode || data.monitor_connection_mode) saveFacebookMonitorConnectionMode(remoteMode);
-            if (FB_MONITOR_IS_IOS_GITHUB && remoteMode !== 'google' && await tryIosNetworkFingerprintSwitch(data, true)) return;
+            if (FB_MONITOR_IS_IOS_GITHUB && remoteMode !== 'google' && await tryIosNetworkFingerprintSwitch(null, true)) return;
             const fastItems = mapRemoteCloudItems(data.items);
             const meta = applyRemoteCloudMeta(data);
 
@@ -2136,13 +2008,13 @@ const FacebookLatestTicker = () => {
             const cachedTotal = Number(cache && (cache.targetCount ?? cache.availableCount ?? cache.retainedCount));
             if (Number.isFinite(cachedTotal) && cachedTotal > 0) setRemoteProgressTotal(cachedTotal);
             setRemoteUsingCache(cacheFresh);
-            setRemoteAuthState('ready');
+            setRemoteFeedState('ready');
             setRemoteError('');
 
-            if (!silent && !cacheFresh) {
+            if (!cacheFresh && !remoteBackgroundBusyRef.current && (!silent || !cache?.historyRefreshedAt)) {
                 // Cold/old/incomplete cache: refresh the full history once in the
                 // background. A fresh complete cache is reused for one hour.
-                loadRemoteCloudHistory(token, seq, Number.isFinite(cachedTotal) ? cachedTotal : null);
+                loadRemoteCloudHistory(seq, Number.isFinite(cachedTotal) ? cachedTotal : null);
             } else {
                 setRemoteProgressLoading(false);
                 const nowIso = new Date().toISOString();
@@ -2165,13 +2037,13 @@ const FacebookLatestTicker = () => {
                 // timestamp-only count once when the page opens. If the server now
                 // contains more rows than this cache, refresh history automatically.
                 if (!silent && cacheFresh) {
-                    fetchFacebookMonitorRemoteCount(token).then(countData => {
+                    fetchFacebookMonitorRemoteCount().then(countData => {
                         if (seq !== remoteBackgroundSeqRef.current || !countData || countData.ok === false) return;
                         const expected = Number(countData.target_count ?? countData.available_count);
                         if (Number.isFinite(expected) && expected >= 0) {
                             setRemoteProgressTotal(expected);
-                            if (expected > merged.length && !remoteBackgroundBusyRef.current) {
-                                loadRemoteCloudHistory(token, seq, expected);
+                            if (expected !== merged.length && !remoteBackgroundBusyRef.current) {
+                                loadRemoteCloudHistory(seq, expected);
                             }
                         }
                     }).catch(() => {});
@@ -2186,8 +2058,8 @@ const FacebookLatestTicker = () => {
             if (remoteItems.length || (cached && cached.items && cached.items.length)) {
                 if (!remoteItems.length && cached && cached.items) setRemoteItemsStable(cached.items);
                 setRemoteUsingCache(true);
-                setRemoteAuthState('ready');
-            } else setRemoteAuthState('error');
+                setRemoteFeedState('ready');
+            } else setRemoteFeedState('error');
             return null;
         } finally {
             if (wake && fastSeq === remoteFastSeqRef.current) remoteWakeBusyRef.current = false;
@@ -2229,29 +2101,6 @@ const FacebookLatestTicker = () => {
                 remoteForegroundCatchupPendingRef.current = false;
                 setTimeout(() => { if (remoteWakeSyncRef.current) remoteWakeSyncRef.current(); }, 0);
             }
-        }
-    };
-
-    const submitRemoteLogin = async (event) => {
-        if (event && event.preventDefault) event.preventDefault();
-        const password = String(remotePassword || '');
-        if (!password || remoteLoginBusy) return;
-        setRemoteLoginBusy(true);
-        setRemoteError('');
-        try {
-            const result = await loginFacebookMonitorRemoteDirect(password, true);
-            const clean = String(result && result.token || '').trim();
-            if (!clean) throw new Error('Google ไม่ได้ส่ง Session กลับมา');
-            remoteTokenRef.current = clean;
-            saveFacebookMonitorRemoteToken(clean);
-            setRemotePassword('');
-            setRemoteAuthState('loading');
-            setRetryNonce(v => v + 1);
-        } catch (e) {
-            setRemoteError(String(e && e.message || e || 'เข้าสู่ระบบไม่สำเร็จ'));
-            setRemoteAuthState('login');
-        } finally {
-            setRemoteLoginBusy(false);
         }
     };
 
@@ -2627,7 +2476,7 @@ const FacebookLatestTicker = () => {
                 setMonitorState(prev => ({ ...prev, loading: false, connected: false, running: false }));
 
                 // v0.1.86: no warning/prompt when the LAN is simply unreachable.
-                // Quietly use the authenticated Google Remote viewer instead, while
+                // Quietly use the read-only Google Remote viewer instead, while
                 // continuing to probe for LAN recovery in the background.
                 if (preferredMode !== 'lan' && getFacebookMonitorRemoteUrl()) {
                     setFeedMode('remote');
@@ -2803,20 +2652,12 @@ const FacebookLatestTicker = () => {
                         remoteStatusDetail && React.createElement('span',{className:'fb-monitor-status-detail'},remoteStatusDetail)
                     )
                 ),
-                remoteAuthState === 'login' ? React.createElement('form',{onSubmit:submitRemoteLogin,className:'p-4 flex-1 flex flex-col items-stretch justify-center gap-2'},
-                    React.createElement('div',{className:'flex items-center gap-2'},
-                        React.createElement('input',{type:'password',value:remotePassword,onChange:e=>setRemotePassword(e.target.value),autoComplete:'current-password',placeholder:'รหัสผ่าน',disabled:remoteLoginBusy,autoFocus:true,className:'min-w-0 flex-1 px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-blue-400'}),
-                        React.createElement('button',{type:'submit',disabled:remoteLoginBusy||!remotePassword,className:'w-11 h-11 shrink-0 inline-flex items-center justify-center rounded-xl bg-blue-600 text-white disabled:opacity-50',title:remoteLoginBusy?'กำลังตรวจสอบ':'เข้าสู่ระบบ','aria-label':remoteLoginBusy?'กำลังตรวจสอบ':'เข้าสู่ระบบ'},
-                            React.createElement(Icon,{name:remoteLoginBusy?'refresh-cw':'arrow-right',size:18})
-                        )
-                    ),
-                    remoteError && React.createElement('div',{className:'text-xs text-red-500 leading-relaxed'},remoteError)
-                ) : remoteAuthState === 'loading' ? React.createElement('div',{className:'fb-monitor-initial-loading p-5 text-center text-xs flex-1 flex items-center justify-center gap-2'},
+                remoteFeedState === 'loading' ? React.createElement('div',{className:'fb-monitor-initial-loading p-5 text-center text-xs flex-1 flex items-center justify-center gap-2'},
                     React.createElement('span',{className:'fb-monitor-loading-dots','aria-hidden':'true'},React.createElement('i'),React.createElement('i'),React.createElement('i')), React.createElement('span',null,'กำลังโหลดข่าว 0/?'))
-                : remoteAuthState === 'error' ? React.createElement('div',{className:'p-5 text-center flex-1 flex flex-col items-center justify-center gap-3'},
+                : remoteFeedState === 'error' ? React.createElement('div',{className:'p-5 text-center flex-1 flex flex-col items-center justify-center gap-3'},
                     React.createElement('div',{className:'text-xs text-red-500',title:remoteError || ''},'เชื่อมต่อ Google Remote ไม่สำเร็จ'),
                     React.createElement('button',{type:'button',onClick:()=>setRetryNonce(v=>v+1),className:'px-3 py-2 rounded-lg border text-xs font-bold'},'ลองใหม่'),
-                    React.createElement('button',{type:'button',onClick:()=>{clearFacebookMonitorRemoteToken();remoteTokenRef.current='';setRemoteAuthState('login');},className:'text-xs text-blue-600'},'เข้าสู่ระบบใหม่')
+
                 ) : React.createElement('div',{className:'fb-monitor-sidebar-list-wrap'},
                     React.createElement('div',{ref:tickerViewportRef,className:'fb-monitor-ticker-viewport',onWheel:noteUserInteraction,onTouchStart:noteUserInteraction,onPointerDown:noteUserInteraction,onScroll:handleTickerScroll},
                         React.createElement('div',{className:'fb-monitor-ticker-track'},remoteRows || React.createElement('div',{className:'p-5 text-center text-xs text-gray-400'},'ยังไม่มีข่าวบน Cloud'))
