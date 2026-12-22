@@ -9,7 +9,7 @@
     <meta name="cm108-dashboard-version" content="0.1.117">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.117';
+        const CURRENT_DASHBOARD_VERSION = '0.1.118';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -819,7 +819,7 @@ const searchAllExistingNews = async (rawQuery) => {
 
 // --- Facebook News Chiang Mai Monitor 24 Hrs.: ข่าวล่าสุดในวง LAN ---
 // ค่าเริ่มต้นของเครื่อง Admin ในวง LAN (เปลี่ยนได้จากปุ่ม "ตั้งค่า IP" เมื่อเชื่อมต่อไม่ได้)
-const FB_MONITOR_MDNS_URL = 'https://news.103-91-205-69.sslip.io';
+const FB_MONITOR_MDNS_URL = 'https://cm108-news-api.108khamwo.workers.dev';
 const FB_MONITOR_LOOPBACK_URL = 'http://127.0.0.1:8787';
 const FB_MONITOR_IP_FALLBACK_URL = 'http://192.168.1.102:8787';
 const FB_MONITOR_OLD_DEFAULT_URL = 'http://192.168.1.7:8787';
@@ -1177,23 +1177,7 @@ const isFacebookMonitorMdnsBase = (value) => {
     try { return new URL(value).hostname.toLowerCase().endsWith('.local'); }
     catch (e) { return /\.local(?::\d+)?$/i.test(normalizeFacebookMonitorBase(value)); }
 };
-const resolveFacebookMonitorAllNewsBase = (snapshot = null, usedBase = '') => {
-    const candidates = [
-        snapshot && snapshot.lan_url,
-        usedBase,
-        getFacebookMonitorSavedFallback(),
-        FB_MONITOR_IP_FALLBACK_URL
-    ];
-    for (const value of candidates) {
-        const clean = normalizeFacebookMonitorBase(value);
-        if (!clean || isFacebookMonitorMdnsBase(clean)) continue;
-        try {
-            const u = new URL(clean);
-            if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
-        } catch (e) { }
-    }
-    return FB_MONITOR_IP_FALLBACK_URL;
-};
+const resolveFacebookMonitorAllNewsBase = () => 'https://news.103-91-205-69.sslip.io';
 // v0.1.69: If DHCP changes the numeric address and both mDNS + the saved IP fail,
 // scan only the last-known /24 LAN. This runs only after normal connection
 // candidates fail, so it does not add traffic during normal 10-minute updates.
@@ -1210,18 +1194,7 @@ const getFacebookMonitorIpv4Info = (value) => {
         return { prefix: `${a}.${b}.${c}`, host: d };
     } catch (e) { return null; }
 };
-const rememberFacebookMonitorNetwork = (data, usedBase = '') => {
-    try {
-        const lan = normalizeFacebookMonitorBase(data && data.lan_url);
-        if (lan && !isFacebookMonitorMdnsBase(lan)) localStorage.setItem('fb_monitor_base_url', lan);
-        const systemUrl = normalizeFacebookMonitorBase(data && data.system_url);
-        if (systemUrl && !isFacebookMonitorMdnsBase(systemUrl)) localStorage.setItem('fb_monitor_system_url', systemUrl);
-        if (!lan) {
-            const cleanUsed = normalizeFacebookMonitorBase(usedBase);
-            if (getFacebookMonitorIpv4Info(cleanUsed)) localStorage.setItem('fb_monitor_base_url', cleanUsed);
-        }
-    } catch (e) { }
-};
+const rememberFacebookMonitorNetwork = () => {};
 const discoverFacebookMonitorBySubnet = async (preferredBase = '') => {
     if (FB_MONITOR_IS_LOCAL_DASHBOARD || FB_MONITOR_IS_IOS_GITHUB) return null;
     const seeds = [
@@ -1264,22 +1237,7 @@ const discoverFacebookMonitorBySubnet = async (preferredBase = '') => {
     }
     return null;
 };
-const getFacebookMonitorPermissionState = async () => {
-    if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
-    const states = [];
-    // Chrome 145+ split Local Network Access into local-network and
-    // loopback-network. Keep the old alias for older Chromium builds.
-    for (const name of ['local-network', 'loopback-network', 'local-network-access']) {
-        try {
-            const status = await navigator.permissions.query({ name });
-            if (status && status.state) states.push(status.state);
-        } catch (e) { }
-    }
-    if (states.includes('granted')) return 'granted';
-    if (states.includes('prompt')) return 'prompt';
-    if (states.length && states.every(v => v === 'denied')) return 'denied';
-    return states[0] || 'unknown';
-};
+const getFacebookMonitorPermissionState = async () => 'unknown';
 const getFacebookMonitorTargetAddressSpace = (url) => {
     try {
         const host = new URL(url).hostname.toLowerCase();
@@ -1294,12 +1252,6 @@ const fetchFacebookMonitor = async (url, timeoutMs = 20000) => {
     const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         const options = { cache: 'no-store', signal: controller.signal };
-        // Chromium Local Network Access: distinguish loopback from LAN. Private
-        // IP literals/.local already identify their address space, but the
-        // explicit value also supports a saved Windows hostname.
-        if (!FB_MONITOR_IS_IOS_GITHUB && !FB_MONITOR_IS_LOCAL_DASHBOARD) {
-            options.targetAddressSpace = getFacebookMonitorTargetAddressSpace(url);
-        }
         return await fetch(url, options);
     } finally {
         clearTimeout(abortTimer);
@@ -1372,7 +1324,7 @@ const FacebookLatestTicker = () => {
     const [floatingMode, setFloatingMode] = useState('');
     const [readItemKeys, setReadItemKeys] = useState(() => loadFacebookMonitorReadKeys());
     const [collapsed, setCollapsed] = useState(() => {
-        try { return localStorage.getItem('fb_monitor_sidebar_collapsed') === '1'; }
+        try { return localStorage.getItem('fb_monitor_sidebar_collapsed_vps') === '1'; }
         catch (e) { return false; }
     });
     const monitorBaseRef = useRef(getFacebookMonitorBase());
@@ -1459,7 +1411,7 @@ const FacebookLatestTicker = () => {
     const toggleCollapsed = () => {
         setCollapsed(prev => {
             const next = !prev;
-            try { localStorage.setItem('fb_monitor_sidebar_collapsed', next ? '1' : '0'); } catch (e) { }
+            try { localStorage.setItem('fb_monitor_sidebar_collapsed_vps', next ? '1' : '0'); } catch (e) { }
             return next;
         });
     };
@@ -1722,7 +1674,7 @@ const FacebookLatestTicker = () => {
             setFloatingMode(mode);
             setFloatingTarget(target);
             setCollapsed(false);
-            try { localStorage.setItem('fb_monitor_sidebar_collapsed', '0'); } catch (e) { }
+            try { localStorage.setItem('fb_monitor_sidebar_collapsed_vps', '0'); } catch (e) { }
             const onClosed = () => {
                 if (floatingWindowRef.current === floatWindow) {
                     floatingWindowRef.current = null;
@@ -2218,24 +2170,9 @@ const FacebookLatestTicker = () => {
     // permission and could incorrectly switch a same-LAN user to Google Remote.
     // All candidates still run in parallel and the first successful one wins.
     const fetchQuickMonitorSnapshot = async () => {
-        const candidates = getFacebookMonitorCandidates(monitorBaseRef.current || monitorBase);
-        const checks = candidates.map(async base => {
-            const timeout = base === FB_MONITOR_LOOPBACK_URL ? 1500 : (base === FB_MONITOR_MDNS_URL ? 5500 : 5000);
-            const data = await fetchMonitorSnapshot(base, timeout);
-            return { data, base };
-        });
-        let found = null;
-        if (typeof Promise.any === 'function') {
-            try { found = await Promise.any(checks); } catch (e) { found = null; }
-        } else {
-            const wrapped = checks.map(p => p.catch(() => null));
-            const results = await Promise.all(wrapped);
-            found = results.find(Boolean) || null;
-        }
-        if (!found) throw new Error('ไม่พบ Monitor ใน LAN');
-        monitorBaseRef.current = found.base;
-        rememberFacebookMonitorNetwork(found.data, found.base);
-        return found;
+        const base = FB_MONITOR_MDNS_URL;
+        const data = await fetchMonitorSnapshot(base, 18000);
+        return { data, base };
     };
 
     const recoverLanBySubnetInBackground = async () => {
@@ -2298,7 +2235,7 @@ const FacebookLatestTicker = () => {
     }, [feedMode, monitorState.connected]);
 
     useEffect(() => {
-        const shouldReserveSpace = (monitorState.connected || feedMode === 'remote') && !collapsed && !floatingTarget;
+        const shouldReserveSpace = !collapsed && !floatingTarget;
         document.documentElement.classList.toggle('fb-monitor-sidebar-open', shouldReserveSpace);
         return () => document.documentElement.classList.remove('fb-monitor-sidebar-open');
     }, [monitorState.connected, feedMode, collapsed, floatingTarget]);
@@ -2689,51 +2626,14 @@ const FacebookLatestTicker = () => {
         );
     }
 
-    // ยังต่อ Monitor ไม่ได้: ไม่แสดง Sidebar ข่าว แต่หลังรอ 6.5 วินาทีให้มีปุ่มเล็กสำหรับดูสถานะ/ตั้งค่า IP
-    if (!monitorState.connected) {
-        if (!showConnectionWarning) return null;
-        const warningLabel = hasConnectedThisSession ? 'Monitor ติดต่อไม่ได้' : 'ตั้งค่า Monitor';
-        return React.createElement('div', { className: 'fb-monitor-warning-mini' },
-            React.createElement('button', {
-                type: 'button',
-                className: 'fb-monitor-warning-pill',
-                onClick: () => setShowWarningDetails(v => !v),
-                title: 'กดดูรายละเอียดการเชื่อมต่อ'
-            },
-                React.createElement(Icon, { name: 'triangle-alert', size: 13 }),
-                React.createElement('span', null, warningLabel),
-                React.createElement(Icon, { name: showWarningDetails ? 'chevron-down' : 'chevron-up', size: 12 })
-            ),
-            showWarningDetails && React.createElement('div', { className: 'fb-monitor-warning-panel' },
-                React.createElement('div', { className: 'fb-monitor-warning-copy' },
-                    React.createElement('b', null, hasConnectedThisSession ? 'ไม่สามารถเชื่อมต่อ Facebook News Chiang Mai Monitor ได้' : 'ยังไม่พบเครื่อง Facebook News Chiang Mai Monitor'),
-                    React.createElement('span', null, `กำลังใช้: ${monitorBase || '(ยังไม่ได้ตั้งค่า)'}`),
-                    React.createElement('span', null, permissionState === 'denied'
-                        ? 'สิทธิ์ Local Network ถูกบล็อกอยู่ ให้เปิด Site settings แล้วตั้ง Local network = Allow'
-                        : 'ตรวจสอบว่าเครื่อง Monitor เปิดอยู่ · อยู่ใน LAN เดียวกัน · Local Network Access = Allow'),
-                    React.createElement('span', null, 'ระบบใช้ cm108-monitor.local เป็นหลัก · ถ้าเครือข่ายบริษัทบล็อก mDNS ค่อยตั้งค่า IP สำรอง')
-                ),
-                React.createElement('div', { className: 'fb-monitor-warning-actions' },
-                    React.createElement('button', {
-                        type: 'button',
-                        className: 'fb-monitor-warning-btn primary',
-                        disabled: manualConnecting,
-                        onClick: requestLanAndRetry
-                    }, manualConnecting ? 'กำลังเชื่อมต่อ…' : (permissionState === 'denied' ? 'ลองใหม่หลัง Allow' : 'อนุญาต LAN / เชื่อมต่อ')),
-                    React.createElement('button', { type: 'button', className: 'fb-monitor-warning-btn', onClick: saveMonitorUrl }, 'ตั้งค่า IP สำรอง')
-                )
-            )
-        );
-    }
-
     const latestKey = playItems.length ? getItemKey(playItems[0]) : '';
     const displayLimit = normalizeDisplayLimit(monitorState.displayLimit);
     const latestCountLabel = displayLimit === 0 ? `ข่าวล่าสุด · ${monitorState.displayHours} ชม.` : `${displayLimit} ข่าวล่าสุด · ${monitorState.displayHours} ชม.`;
     const latestTitle = `${displayLimit === 0 ? 'ข่าวล่าสุดทั้งหมดเพจเชียงใหม่' : `${displayLimit} ข่าวล่าสุดเพจเชียงใหม่`} · ${monitorState.displayHours} ชม.`;
-    const localStopped = monitorState.schedulerEnabled === false;
+    const localStopped = !monitorState.connected || monitorState.schedulerEnabled === false;
     const localNextRunMs = Date.parse(String(monitorState.nextRunAt || ''));
     const localNextRunFuture = Number.isFinite(localNextRunMs) && localNextRunMs > Date.now() + 5000;
-    const localStatusLabel = localStopped ? 'Offline L' : 'Online L';
+    const localStatusLabel = monitorState.loading ? 'กำลังเชื่อมต่อ VPS' : !monitorState.connected ? 'กำลังเชื่อมต่อใหม่' : localStopped ? 'หยุดตรวจข่าว' : 'Online VPS';
     const localStatusDetails = [];
     if (localStopped) {
         if (monitorState.updatedAt) localStatusDetails.push(`อัปเดตล่าสุด ${formatFacebookMonitorTime(monitorState.updatedAt)} น.`);
@@ -2816,7 +2716,7 @@ const FacebookLatestTicker = () => {
                     title: 'เลื่อนลงเพื่อดูข่าวเก่า — ข่าวใหม่ล่าสุดอยู่ด้านบน'
                 },
                     React.createElement('div', { className: 'fb-monitor-ticker-track' },
-                        renderNewsRows('fb-monitor-ticker-row', 'fb-monitor-row-meta', 'fb-monitor-row-time', 'fb-monitor-row-source', 'fb-monitor-row-title') || React.createElement('div', { className: 'p-5 text-center text-xs text-gray-400' }, 'ยังไม่มีข่าวล่าสุด')
+                        renderNewsRows('fb-monitor-ticker-row', 'fb-monitor-row-meta', 'fb-monitor-row-time', 'fb-monitor-row-source', 'fb-monitor-row-title') || React.createElement('div', { className: 'p-5 text-center text-xs text-gray-400' }, monitorState.connected ? 'ยังไม่มีข่าวล่าสุด' : 'กำลังเชื่อมต่อระบบข่าว VPS…')
                     )
                 ),
                 pendingNewCount > 0 && browsingOlder && React.createElement('button', {
@@ -2866,7 +2766,7 @@ const FacebookLatestTicker = () => {
                     onScroll: handleTickerScroll,
                     title: 'เลื่อนลงเพื่อดูข่าวเก่า — ข่าวใหม่ล่าสุดอยู่ด้านบน'
                 },
-                    renderNewsRows('fb-pip-row', 'fb-pip-meta', 'fb-pip-time', 'fb-pip-source', 'fb-pip-row-title') || React.createElement('div', { className: 'fb-pip-empty' }, 'ยังไม่มีข่าวล่าสุด')
+                    renderNewsRows('fb-pip-row', 'fb-pip-meta', 'fb-pip-time', 'fb-pip-source', 'fb-pip-row-title') || React.createElement('div', { className: 'fb-pip-empty' }, monitorState.connected ? 'ยังไม่มีข่าวล่าสุด' : 'กำลังเชื่อมต่อระบบข่าว VPS…')
                 ),
                 pendingNewCount > 0 && browsingOlder && React.createElement('button', { type: 'button', className: 'fb-pip-new', onClick: () => scrollToLatest('smooth') }, `↑ มีข่าวใหม่ ${pendingNewCount} ข่าว`)
             ),
