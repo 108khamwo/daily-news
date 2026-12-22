@@ -819,7 +819,7 @@ const searchAllExistingNews = async (rawQuery) => {
 
 // --- Facebook News Chiang Mai Monitor 24 Hrs.: ข่าวล่าสุดในวง LAN ---
 // ค่าเริ่มต้นของเครื่อง Admin ในวง LAN (เปลี่ยนได้จากปุ่ม "ตั้งค่า IP" เมื่อเชื่อมต่อไม่ได้)
-const FB_MONITOR_MDNS_URL = 'http://cm108-monitor.local:8787';
+const FB_MONITOR_MDNS_URL = 'https://news.103-91-205-69.sslip.io';
 const FB_MONITOR_LOOPBACK_URL = 'http://127.0.0.1:8787';
 const FB_MONITOR_IP_FALLBACK_URL = 'http://192.168.1.102:8787';
 const FB_MONITOR_OLD_DEFAULT_URL = 'http://192.168.1.7:8787';
@@ -844,7 +844,7 @@ const getFacebookMonitorRemoteUrl = () => {
 };
 const FB_MONITOR_CONNECTION_MODE_KEY = 'fb_monitor_connection_mode_v1';
 const normalizeFacebookMonitorConnectionMode = value => ['auto','lan','google'].includes(String(value || '').toLowerCase()) ? String(value).toLowerCase() : 'auto';
-const getFacebookMonitorConnectionMode = () => { try { return normalizeFacebookMonitorConnectionMode(localStorage.getItem(FB_MONITOR_CONNECTION_MODE_KEY) || 'auto'); } catch (e) { return 'auto'; } };
+const getFacebookMonitorConnectionMode = () => 'lan';
 const saveFacebookMonitorConnectionMode = mode => { try { localStorage.setItem(FB_MONITOR_CONNECTION_MODE_KEY, normalizeFacebookMonitorConnectionMode(mode)); } catch (e) { } };
 const FB_MONITOR_REMOTE_CACHE_KEY = 'cm108_remote_public_sidebar_v117';
 const FB_MONITOR_REMOTE_HISTORY_CACHE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
@@ -1115,7 +1115,7 @@ const FB_MONITOR_IS_APPLE_MOBILE = (() => {
     return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 })();
 const FB_MONITOR_IS_LOCAL_DASHBOARD = window.location.port === '8787';
-const FB_MONITOR_IS_IOS_GITHUB = FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && window.location.protocol === 'https:';
+const FB_MONITOR_IS_IOS_GITHUB = false;
 const getFacebookMonitorReturnUrl = () => {
     if (!FB_MONITOR_IS_LOCAL_DASHBOARD) return '';
     try {
@@ -1167,16 +1167,7 @@ const getFacebookMonitorBase = () => {
     if (window.location.port === '8787') return window.location.origin;
     return FB_MONITOR_MDNS_URL;
 };
-const getFacebookMonitorCandidates = (preferred = '') => {
-    if (FB_MONITOR_IS_LOCAL_DASHBOARD) return [window.location.origin];
-    const saved = getFacebookMonitorSavedFallback();
-    const savedHost = getFacebookMonitorSavedHost();
-    // v0.1.69: loopback makes the same-PC case immune to DHCP/IP changes.
-    // A saved Windows hostname then gives other PCs a second dynamic-name path.
-    const raw = [FB_MONITOR_LOOPBACK_URL, saved, savedHost, preferred, FB_MONITOR_MDNS_URL, FB_MONITOR_IP_FALLBACK_URL];
-    const seen = new Set();
-    return raw.map(v => String(v || '').trim().replace(/\/$/, '')).filter(v => v && !seen.has(v) && seen.add(v));
-};
+const getFacebookMonitorCandidates = () => [FB_MONITOR_MDNS_URL];
 // v0.1.69: the "ดูข่าวทั้งหมด" button must use a numeric LAN address when
 // available. mDNS (.local) is useful for discovery, but Windows/Edge may fail
 // to resolve it when a new tab is opened even though the API was reachable via
@@ -2904,7 +2895,7 @@ const FacebookLatestTicker = () => {
 
 // --- Main App ---
 // Temporarily disabled: set true to restore the news monitor.
-const ENABLE_FACEBOOK_NEWS_MONITOR = false;
+const ENABLE_FACEBOOK_NEWS_MONITOR = true;
 const App = () => {
     const [user, setUser] = useState(null);
     const [news, setNews] = useState([]);
