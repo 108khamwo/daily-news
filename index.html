@@ -9,7 +9,7 @@
     <meta name="cm108-dashboard-version" content="0.1.117">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.118';
+        const CURRENT_DASHBOARD_VERSION = '0.1.119';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -2425,7 +2425,7 @@ const FacebookLatestTicker = () => {
             }
         };
         loadLatest();
-        const timer = setInterval(loadLatest, 10000);
+        const timer = setInterval(loadLatest, 60000);
         return () => {
             alive = false;
             clearInterval(timer);
