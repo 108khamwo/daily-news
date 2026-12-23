@@ -6,10 +6,10 @@
     <title>รวมข่าวรายวัน CM108</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico?v=0167">
     <link rel="shortcut icon" href="favicon.ico?v=0167">
-    <meta name="cm108-dashboard-version" content="0.1.120">
+    <meta name="cm108-dashboard-version" content="0.1.121">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.120';
+        const CURRENT_DASHBOARD_VERSION = '0.1.121';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -966,6 +966,27 @@ const fetchFacebookMonitorRemoteCount = () => {
 };
 const fetchFacebookMonitorRemoteNetworkHint = () =>
     fetchFacebookMonitorRemoteJsonpNamed('cm108RemoteNetworkHintV186', { api:'network_hint' }, 45000);
+// Resolve the administrator's cloud policy before any private-network request.
+let fbPolicyPending = null;
+let fbPolicyCheckedAt = 0;
+let fbPolicyMode = 'google';
+const refreshFacebookMonitorPolicy = async () => {
+    if (FB_MONITOR_USE_VPS) return 'lan';
+    if (FB_MONITOR_IS_LOCAL_DASHBOARD) return getFacebookMonitorConnectionMode();
+    if (fbPolicyPending) return fbPolicyPending;
+    if (Date.now() - fbPolicyCheckedAt < 10000) return fbPolicyMode;
+    fbPolicyPending = (async () => {
+        try {
+            const data = await fetchFacebookMonitorRemoteNetworkHint();
+            const raw = data && (data.connection_mode || data.monitor_connection_mode);
+            fbPolicyMode = data && data.ok === true && ['auto','lan','google'].includes(raw) ? raw : 'google';
+        } catch (e) { fbPolicyMode = 'google'; }
+        saveFacebookMonitorConnectionMode(fbPolicyMode);
+        fbPolicyCheckedAt = Date.now();
+        return fbPolicyMode;
+    })();
+    try { return await fbPolicyPending; } finally { fbPolicyPending = null; }
+};
 
 const remoteInteractionTailLooksLikeUi = value => {
     const t = String(value || '').replace(/\s+/g, ' ').trim().replace(/^[ ·•.\-…]+|[ ·•.\-…]+$/g, '');
@@ -1319,6 +1340,7 @@ const getFacebookMonitorTargetAddressSpace = (url) => {
     } catch (e) { return 'local'; }
 };
 const fetchFacebookMonitor = async (url, timeoutMs = 20000) => {
+    if (!FB_MONITOR_USE_VPS && !FB_MONITOR_IS_LOCAL_DASHBOARD && await refreshFacebookMonitorPolicy() === 'google') throw new Error('Google Remote only');
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -1550,8 +1572,8 @@ const FacebookLatestTicker = () => {
         // ran the network-fingerprint handoff independently from the selected
         // connection mode, so Safari could jump to the Local dashboard even
         // after Admin selected Google Remote only.
-        const rememberedMode = getFacebookMonitorConnectionMode();
-        if (rememberedMode === 'google' && !hint) return false;
+        const rememberedMode = await refreshFacebookMonitorPolicy();
+        if (rememberedMode === 'google') return false;
 
         const now = Date.now();
         if (!force && now - iosNetworkFingerprintLastAtRef.current < 12000) return false;
@@ -2270,7 +2292,7 @@ const FacebookLatestTicker = () => {
     };
 
     const recoverLanBySubnetInBackground = async () => {
-        if (getFacebookMonitorConnectionMode() !== 'auto') return;
+        if (await refreshFacebookMonitorPolicy() !== 'auto') return;
         if (FB_MONITOR_IS_LOCAL_DASHBOARD || FB_MONITOR_IS_IOS_GITHUB || subnetDiscoveryBusyRef.current) return;
         const now = Date.now();
         if ((now - lastSubnetDiscoveryAtRef.current) < 5 * 60 * 1000) return;
@@ -2356,7 +2378,8 @@ const FacebookLatestTicker = () => {
             connectionWarningTimerRef.current = null;
         }
         const loadLatest = async () => {
-            const preferredMode = getFacebookMonitorConnectionMode();
+            const preferredMode = await refreshFacebookMonitorPolicy();
+            if (!alive) return;
             if (preferredMode === 'google') {
                 setMonitorState(prev => ({ ...prev, loading:false, connected:false, running:false }));
                 setFeedMode('remote');
