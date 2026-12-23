@@ -6,10 +6,10 @@
     <title>รวมข่าวรายวัน CM108</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico?v=0167">
     <link rel="shortcut icon" href="favicon.ico?v=0167">
-    <meta name="cm108-dashboard-version" content="0.1.117">
+    <meta name="cm108-dashboard-version" content="0.1.120">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.119';
+        const CURRENT_DASHBOARD_VERSION = '0.1.120';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -819,9 +819,21 @@ const searchAllExistingNews = async (rawQuery) => {
 
 // --- Facebook News Chiang Mai Monitor 24 Hrs.: ข่าวล่าสุดในวง LAN ---
 // ค่าเริ่มต้นของเครื่อง Admin ในวง LAN (เปลี่ยนได้จากปุ่ม "ตั้งค่า IP" เมื่อเชื่อมต่อไม่ได้)
-const FB_MONITOR_MDNS_URL = 'https://cm108-news-api.108khamwo.workers.dev';
+const FB_MONITOR_SOURCE_KEY = 'cm108_monitor_source_v1';
+const FB_MONITOR_SOURCE = (() => { try { const q = new URLSearchParams(location.search).get('monitor_source'); if (q === 'local' || q === 'vps') { localStorage.setItem(FB_MONITOR_SOURCE_KEY,q); return q; } return localStorage.getItem(FB_MONITOR_SOURCE_KEY) === 'vps' ? 'vps' : 'local'; } catch(e) { return 'local'; } })();
+const FB_MONITOR_USE_VPS = FB_MONITOR_SOURCE === 'vps';
+const FB_MONITOR_VPS_API = 'https://cm108-news-api.108khamwo.workers.dev';
+const FB_MONITOR_VPS_WEB = 'https://news.103-91-205-69.sslip.io';
+const switchFacebookMonitorSource = value => {
+    if (!['local','vps'].includes(value) || value === FB_MONITOR_SOURCE) return;
+    try { localStorage.setItem(FB_MONITOR_SOURCE_KEY,value); } catch(e) {}
+    const u = new URL((value === 'vps' && getFacebookMonitorReturnUrl()) || location.href);
+    u.searchParams.set('monitor_source',value);
+    location.assign(u.toString());
+};
+const FB_MONITOR_MDNS_URL = 'http://cm108-monitor.local:8787';
 const FB_MONITOR_LOOPBACK_URL = 'http://127.0.0.1:8787';
-const FB_MONITOR_IP_FALLBACK_URL = 'http://192.168.1.102:8787';
+const FB_MONITOR_IP_FALLBACK_URL = 'http://192.168.1.119:8787';
 const FB_MONITOR_OLD_DEFAULT_URL = 'http://192.168.1.7:8787';
 const FB_MONITOR_URL = FB_MONITOR_MDNS_URL;
 // v0.1.75: Cloud fallback used only when the Local Monitor cannot be reached.
@@ -844,8 +856,8 @@ const getFacebookMonitorRemoteUrl = () => {
 };
 const FB_MONITOR_CONNECTION_MODE_KEY = 'fb_monitor_connection_mode_v1';
 const normalizeFacebookMonitorConnectionMode = value => ['auto','lan','google'].includes(String(value || '').toLowerCase()) ? String(value).toLowerCase() : 'auto';
-const getFacebookMonitorConnectionMode = () => 'lan';
-const saveFacebookMonitorConnectionMode = mode => { try { localStorage.setItem(FB_MONITOR_CONNECTION_MODE_KEY, normalizeFacebookMonitorConnectionMode(mode)); } catch (e) { } };
+const getFacebookMonitorConnectionMode = () => { if (FB_MONITOR_USE_VPS) return 'lan'; try { return normalizeFacebookMonitorConnectionMode(localStorage.getItem(FB_MONITOR_CONNECTION_MODE_KEY) || 'auto'); } catch (e) { return 'auto'; } };
+const saveFacebookMonitorConnectionMode = mode => { if (FB_MONITOR_USE_VPS) return; try { localStorage.setItem(FB_MONITOR_CONNECTION_MODE_KEY, normalizeFacebookMonitorConnectionMode(mode)); } catch (e) { } };
 const FB_MONITOR_REMOTE_CACHE_KEY = 'cm108_remote_public_sidebar_v117';
 const FB_MONITOR_REMOTE_HISTORY_CACHE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
 const loadFacebookMonitorRemoteCache = () => {
@@ -1115,7 +1127,7 @@ const FB_MONITOR_IS_APPLE_MOBILE = (() => {
     return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 })();
 const FB_MONITOR_IS_LOCAL_DASHBOARD = window.location.port === '8787';
-const FB_MONITOR_IS_IOS_GITHUB = false;
+const FB_MONITOR_IS_IOS_GITHUB = !FB_MONITOR_USE_VPS && FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && window.location.protocol === 'https:';
 const getFacebookMonitorReturnUrl = () => {
     if (!FB_MONITOR_IS_LOCAL_DASHBOARD) return '';
     try {
@@ -1147,6 +1159,7 @@ const getFacebookMonitorSavedFallback = () => {
     try {
         const saved = localStorage.getItem('fb_monitor_base_url');
         if (!saved) return '';
+        if (/^https:/i.test(saved)) return '';
         const clean = saved.trim().replace(/\/$/, '');
         if (clean === FB_MONITOR_OLD_DEFAULT_URL) {
             localStorage.setItem('fb_monitor_base_url', FB_MONITOR_IP_FALLBACK_URL);
@@ -1157,17 +1170,29 @@ const getFacebookMonitorSavedFallback = () => {
 };
 const getFacebookMonitorSavedHost = () => {
     try {
-        return String(localStorage.getItem('fb_monitor_system_url') || '').trim().replace(/\/$/, '');
+        const saved = String(localStorage.getItem('fb_monitor_system_url') || '').trim().replace(/\/$/, '');
+        return /^https:/i.test(saved) ? '' : saved;
     } catch (e) { return ''; }
 };
 const getFacebookMonitorBase = () => {
+    if (FB_MONITOR_USE_VPS) return FB_MONITOR_VPS_API;
     // Local Dashboard is always same-origin. On GitHub use the stable mDNS name
     // first, then fall back to the last saved numeric IP if the company network
     // blocks multicast/mDNS.
     if (window.location.port === '8787') return window.location.origin;
     return FB_MONITOR_MDNS_URL;
 };
-const getFacebookMonitorCandidates = () => [FB_MONITOR_MDNS_URL];
+const getFacebookMonitorCandidates = (preferred = '') => {
+    if (FB_MONITOR_USE_VPS) return [FB_MONITOR_VPS_API];
+    if (FB_MONITOR_IS_LOCAL_DASHBOARD) return [window.location.origin];
+    const saved = getFacebookMonitorSavedFallback();
+    const savedHost = getFacebookMonitorSavedHost();
+    // v0.1.69: loopback makes the same-PC case immune to DHCP/IP changes.
+    // A saved Windows hostname then gives other PCs a second dynamic-name path.
+    const raw = [FB_MONITOR_LOOPBACK_URL, saved, savedHost, preferred, FB_MONITOR_MDNS_URL, FB_MONITOR_IP_FALLBACK_URL];
+    const seen = new Set();
+    return raw.map(v => String(v || '').trim().replace(/\/$/, '')).filter(v => v && !seen.has(v) && seen.add(v));
+};
 // v0.1.69: the "ดูข่าวทั้งหมด" button must use a numeric LAN address when
 // available. mDNS (.local) is useful for discovery, but Windows/Edge may fail
 // to resolve it when a new tab is opened even though the API was reachable via
@@ -1177,7 +1202,24 @@ const isFacebookMonitorMdnsBase = (value) => {
     try { return new URL(value).hostname.toLowerCase().endsWith('.local'); }
     catch (e) { return /\.local(?::\d+)?$/i.test(normalizeFacebookMonitorBase(value)); }
 };
-const resolveFacebookMonitorAllNewsBase = () => 'https://news.103-91-205-69.sslip.io';
+const resolveFacebookMonitorAllNewsBase = (snapshot = null, usedBase = '') => {
+    if (FB_MONITOR_USE_VPS) return FB_MONITOR_VPS_WEB;
+    const candidates = [
+        snapshot && snapshot.lan_url,
+        usedBase,
+        getFacebookMonitorSavedFallback(),
+        FB_MONITOR_IP_FALLBACK_URL
+    ];
+    for (const value of candidates) {
+        const clean = normalizeFacebookMonitorBase(value);
+        if (!clean || isFacebookMonitorMdnsBase(clean)) continue;
+        try {
+            const u = new URL(clean);
+            if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+        } catch (e) { }
+    }
+    return FB_MONITOR_IP_FALLBACK_URL;
+};
 // v0.1.69: If DHCP changes the numeric address and both mDNS + the saved IP fail,
 // scan only the last-known /24 LAN. This runs only after normal connection
 // candidates fail, so it does not add traffic during normal 10-minute updates.
@@ -1194,8 +1236,21 @@ const getFacebookMonitorIpv4Info = (value) => {
         return { prefix: `${a}.${b}.${c}`, host: d };
     } catch (e) { return null; }
 };
-const rememberFacebookMonitorNetwork = () => {};
+const rememberFacebookMonitorNetwork = (data, usedBase = '') => {
+    if (FB_MONITOR_USE_VPS) return;
+    try {
+        const lan = normalizeFacebookMonitorBase(data && data.lan_url);
+        if (lan && !isFacebookMonitorMdnsBase(lan)) localStorage.setItem('fb_monitor_base_url', lan);
+        const systemUrl = normalizeFacebookMonitorBase(data && data.system_url);
+        if (systemUrl && !isFacebookMonitorMdnsBase(systemUrl)) localStorage.setItem('fb_monitor_system_url', systemUrl);
+        if (!lan) {
+            const cleanUsed = normalizeFacebookMonitorBase(usedBase);
+            if (getFacebookMonitorIpv4Info(cleanUsed)) localStorage.setItem('fb_monitor_base_url', cleanUsed);
+        }
+    } catch (e) { }
+};
 const discoverFacebookMonitorBySubnet = async (preferredBase = '') => {
+    if (FB_MONITOR_USE_VPS) return null;
     if (FB_MONITOR_IS_LOCAL_DASHBOARD || FB_MONITOR_IS_IOS_GITHUB) return null;
     const seeds = [
         getFacebookMonitorSavedFallback(),
@@ -1237,7 +1292,23 @@ const discoverFacebookMonitorBySubnet = async (preferredBase = '') => {
     }
     return null;
 };
-const getFacebookMonitorPermissionState = async () => 'unknown';
+const getFacebookMonitorPermissionState = async () => {
+    if (FB_MONITOR_USE_VPS) return 'unknown';
+    if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
+    const states = [];
+    // Chrome 145+ split Local Network Access into local-network and
+    // loopback-network. Keep the old alias for older Chromium builds.
+    for (const name of ['local-network', 'loopback-network', 'local-network-access']) {
+        try {
+            const status = await navigator.permissions.query({ name });
+            if (status && status.state) states.push(status.state);
+        } catch (e) { }
+    }
+    if (states.includes('granted')) return 'granted';
+    if (states.includes('prompt')) return 'prompt';
+    if (states.length && states.every(v => v === 'denied')) return 'denied';
+    return states[0] || 'unknown';
+};
 const getFacebookMonitorTargetAddressSpace = (url) => {
     try {
         const host = new URL(url).hostname.toLowerCase();
@@ -1252,6 +1323,12 @@ const fetchFacebookMonitor = async (url, timeoutMs = 20000) => {
     const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         const options = { cache: 'no-store', signal: controller.signal };
+        // Chromium Local Network Access: distinguish loopback from LAN. Private
+        // IP literals/.local already identify their address space, but the
+        // explicit value also supports a saved Windows hostname.
+        if (!FB_MONITOR_USE_VPS && !FB_MONITOR_IS_IOS_GITHUB && !FB_MONITOR_IS_LOCAL_DASHBOARD) {
+            options.targetAddressSpace = getFacebookMonitorTargetAddressSpace(url);
+        }
         return await fetch(url, options);
     } finally {
         clearTimeout(abortTimer);
@@ -1324,7 +1401,7 @@ const FacebookLatestTicker = () => {
     const [floatingMode, setFloatingMode] = useState('');
     const [readItemKeys, setReadItemKeys] = useState(() => loadFacebookMonitorReadKeys());
     const [collapsed, setCollapsed] = useState(() => {
-        try { return localStorage.getItem('fb_monitor_sidebar_collapsed_vps') === '1'; }
+        try { return localStorage.getItem('fb_monitor_sidebar_collapsed') === '1'; }
         catch (e) { return false; }
     });
     const monitorBaseRef = useRef(getFacebookMonitorBase());
@@ -1411,7 +1488,7 @@ const FacebookLatestTicker = () => {
     const toggleCollapsed = () => {
         setCollapsed(prev => {
             const next = !prev;
-            try { localStorage.setItem('fb_monitor_sidebar_collapsed_vps', next ? '1' : '0'); } catch (e) { }
+            try { localStorage.setItem('fb_monitor_sidebar_collapsed', next ? '1' : '0'); } catch (e) { }
             return next;
         });
     };
@@ -1674,7 +1751,7 @@ const FacebookLatestTicker = () => {
             setFloatingMode(mode);
             setFloatingTarget(target);
             setCollapsed(false);
-            try { localStorage.setItem('fb_monitor_sidebar_collapsed_vps', '0'); } catch (e) { }
+            try { localStorage.setItem('fb_monitor_sidebar_collapsed', '0'); } catch (e) { }
             const onClosed = () => {
                 if (floatingWindowRef.current === floatWindow) {
                     floatingWindowRef.current = null;
@@ -2133,6 +2210,7 @@ const FacebookLatestTicker = () => {
     };
 
     const fetchAvailableMonitorSnapshot = async (timeoutMs) => {
+        if (FB_MONITOR_USE_VPS) return {data: await fetchMonitorSnapshot(FB_MONITOR_VPS_API,18000),base:FB_MONITOR_VPS_API};
         let lastError = null;
         const candidates = getFacebookMonitorCandidates(monitorBaseRef.current || monitorBase);
         for (let i = 0; i < candidates.length; i++) {
@@ -2170,9 +2248,25 @@ const FacebookLatestTicker = () => {
     // permission and could incorrectly switch a same-LAN user to Google Remote.
     // All candidates still run in parallel and the first successful one wins.
     const fetchQuickMonitorSnapshot = async () => {
-        const base = FB_MONITOR_MDNS_URL;
-        const data = await fetchMonitorSnapshot(base, 18000);
-        return { data, base };
+        if (FB_MONITOR_USE_VPS) return {data: await fetchMonitorSnapshot(FB_MONITOR_VPS_API,18000),base:FB_MONITOR_VPS_API};
+        const candidates = getFacebookMonitorCandidates(monitorBaseRef.current || monitorBase);
+        const checks = candidates.map(async base => {
+            const timeout = base === FB_MONITOR_LOOPBACK_URL ? 1500 : (base === FB_MONITOR_MDNS_URL ? 5500 : 5000);
+            const data = await fetchMonitorSnapshot(base, timeout);
+            return { data, base };
+        });
+        let found = null;
+        if (typeof Promise.any === 'function') {
+            try { found = await Promise.any(checks); } catch (e) { found = null; }
+        } else {
+            const wrapped = checks.map(p => p.catch(() => null));
+            const results = await Promise.all(wrapped);
+            found = results.find(Boolean) || null;
+        }
+        if (!found) throw new Error('ไม่พบ Monitor ใน LAN');
+        monitorBaseRef.current = found.base;
+        rememberFacebookMonitorNetwork(found.data, found.base);
+        return found;
     };
 
     const recoverLanBySubnetInBackground = async () => {
@@ -2235,7 +2329,7 @@ const FacebookLatestTicker = () => {
     }, [feedMode, monitorState.connected]);
 
     useEffect(() => {
-        const shouldReserveSpace = !collapsed && !floatingTarget;
+        const shouldReserveSpace = (monitorState.connected || feedMode === 'remote') && !collapsed && !floatingTarget;
         document.documentElement.classList.toggle('fb-monitor-sidebar-open', shouldReserveSpace);
         return () => document.documentElement.classList.remove('fb-monitor-sidebar-open');
     }, [monitorState.connected, feedMode, collapsed, floatingTarget]);
@@ -2284,7 +2378,7 @@ const FacebookLatestTicker = () => {
                 if (!alive) return;
                 const nextAllNewsBase = resolveFacebookMonitorAllNewsBase(data, usedMonitorBase);
                 setAllNewsBase(nextAllNewsBase);
-                const serverMode = normalizeFacebookMonitorConnectionMode(data.connection_mode || preferredMode);
+                const serverMode = FB_MONITOR_USE_VPS ? 'lan' : normalizeFacebookMonitorConnectionMode(data.connection_mode || preferredMode);
                 saveFacebookMonitorConnectionMode(serverMode);
                 if (serverMode === 'google') {
                     // If iOS was previously handed to the Local dashboard while
@@ -2396,7 +2490,7 @@ const FacebookLatestTicker = () => {
                 // If an iPhone/iPad was handed from GitHub to the local page and
                 // the Monitor later stops, return to the normal GitHub dashboard.
                 // The main news page therefore remains usable even when Monitor is off.
-                if (FB_MONITOR_IS_LOCAL_DASHBOARD && localReturnUrlRef.current && everConnectedRef.current) {
+                if (!FB_MONITOR_USE_VPS && FB_MONITOR_IS_LOCAL_DASHBOARD && localReturnUrlRef.current && everConnectedRef.current) {
                     window.location.replace(localReturnUrlRef.current);
                     return;
                 }
@@ -2425,7 +2519,7 @@ const FacebookLatestTicker = () => {
             }
         };
         loadLatest();
-        const timer = setInterval(loadLatest, 60000);
+        const timer = setInterval(loadLatest, FB_MONITOR_USE_VPS ? 60000 : 10000);
         return () => {
             alive = false;
             clearInterval(timer);
@@ -2626,14 +2720,54 @@ const FacebookLatestTicker = () => {
         );
     }
 
+    // ยังต่อ Monitor ไม่ได้: ไม่แสดง Sidebar ข่าว แต่หลังรอ 6.5 วินาทีให้มีปุ่มเล็กสำหรับดูสถานะ/ตั้งค่า IP
+    if (!monitorState.connected && FB_MONITOR_USE_VPS) {
+        return React.createElement('div',{className:'fb-monitor-warning-mini'},React.createElement('button',{className:'fb-monitor-warning-pill',onClick:requestLanAndRetry,disabled:manualConnecting},manualConnecting || monitorState.loading ? 'กำลังเชื่อมต่อ VPS…' : 'VPS ติดต่อไม่ได้ · ลองใหม่'));
+    }
+    if (!monitorState.connected) {
+        if (!showConnectionWarning) return null;
+        const warningLabel = hasConnectedThisSession ? 'Monitor ติดต่อไม่ได้' : 'ตั้งค่า Monitor';
+        return React.createElement('div', { className: 'fb-monitor-warning-mini' },
+            React.createElement('button', {
+                type: 'button',
+                className: 'fb-monitor-warning-pill',
+                onClick: () => setShowWarningDetails(v => !v),
+                title: 'กดดูรายละเอียดการเชื่อมต่อ'
+            },
+                React.createElement(Icon, { name: 'triangle-alert', size: 13 }),
+                React.createElement('span', null, warningLabel),
+                React.createElement(Icon, { name: showWarningDetails ? 'chevron-down' : 'chevron-up', size: 12 })
+            ),
+            showWarningDetails && React.createElement('div', { className: 'fb-monitor-warning-panel' },
+                React.createElement('div', { className: 'fb-monitor-warning-copy' },
+                    React.createElement('b', null, hasConnectedThisSession ? 'ไม่สามารถเชื่อมต่อ Facebook News Chiang Mai Monitor ได้' : 'ยังไม่พบเครื่อง Facebook News Chiang Mai Monitor'),
+                    React.createElement('span', null, `กำลังใช้: ${monitorBase || '(ยังไม่ได้ตั้งค่า)'}`),
+                    React.createElement('span', null, permissionState === 'denied'
+                        ? 'สิทธิ์ Local Network ถูกบล็อกอยู่ ให้เปิด Site settings แล้วตั้ง Local network = Allow'
+                        : 'ตรวจสอบว่าเครื่อง Monitor เปิดอยู่ · อยู่ใน LAN เดียวกัน · Local Network Access = Allow'),
+                    React.createElement('span', null, 'ระบบใช้ cm108-monitor.local เป็นหลัก · ถ้าเครือข่ายบริษัทบล็อก mDNS ค่อยตั้งค่า IP สำรอง')
+                ),
+                React.createElement('div', { className: 'fb-monitor-warning-actions' },
+                    React.createElement('button', {
+                        type: 'button',
+                        className: 'fb-monitor-warning-btn primary',
+                        disabled: manualConnecting,
+                        onClick: requestLanAndRetry
+                    }, manualConnecting ? 'กำลังเชื่อมต่อ…' : (permissionState === 'denied' ? 'ลองใหม่หลัง Allow' : 'อนุญาต LAN / เชื่อมต่อ')),
+                    React.createElement('button', { type: 'button', className: 'fb-monitor-warning-btn', onClick: saveMonitorUrl }, 'ตั้งค่า IP สำรอง')
+                )
+            )
+        );
+    }
+
     const latestKey = playItems.length ? getItemKey(playItems[0]) : '';
     const displayLimit = normalizeDisplayLimit(monitorState.displayLimit);
     const latestCountLabel = displayLimit === 0 ? `ข่าวล่าสุด · ${monitorState.displayHours} ชม.` : `${displayLimit} ข่าวล่าสุด · ${monitorState.displayHours} ชม.`;
     const latestTitle = `${displayLimit === 0 ? 'ข่าวล่าสุดทั้งหมดเพจเชียงใหม่' : `${displayLimit} ข่าวล่าสุดเพจเชียงใหม่`} · ${monitorState.displayHours} ชม.`;
-    const localStopped = !monitorState.connected || monitorState.schedulerEnabled === false;
+    const localStopped = monitorState.schedulerEnabled === false;
     const localNextRunMs = Date.parse(String(monitorState.nextRunAt || ''));
     const localNextRunFuture = Number.isFinite(localNextRunMs) && localNextRunMs > Date.now() + 5000;
-    const localStatusLabel = monitorState.loading ? 'กำลังเชื่อมต่อ VPS' : !monitorState.connected ? 'กำลังเชื่อมต่อใหม่' : localStopped ? 'หยุดตรวจข่าว' : 'Online VPS';
+    const localStatusLabel = FB_MONITOR_USE_VPS ? (localStopped ? 'Offline VPS' : 'Online VPS') : (localStopped ? 'Offline L' : 'Online L');
     const localStatusDetails = [];
     if (localStopped) {
         if (monitorState.updatedAt) localStatusDetails.push(`อัปเดตล่าสุด ${formatFacebookMonitorTime(monitorState.updatedAt)} น.`);
@@ -2716,7 +2850,7 @@ const FacebookLatestTicker = () => {
                     title: 'เลื่อนลงเพื่อดูข่าวเก่า — ข่าวใหม่ล่าสุดอยู่ด้านบน'
                 },
                     React.createElement('div', { className: 'fb-monitor-ticker-track' },
-                        renderNewsRows('fb-monitor-ticker-row', 'fb-monitor-row-meta', 'fb-monitor-row-time', 'fb-monitor-row-source', 'fb-monitor-row-title') || React.createElement('div', { className: 'p-5 text-center text-xs text-gray-400' }, monitorState.connected ? 'ยังไม่มีข่าวล่าสุด' : 'กำลังเชื่อมต่อระบบข่าว VPS…')
+                        renderNewsRows('fb-monitor-ticker-row', 'fb-monitor-row-meta', 'fb-monitor-row-time', 'fb-monitor-row-source', 'fb-monitor-row-title') || React.createElement('div', { className: 'p-5 text-center text-xs text-gray-400' }, 'ยังไม่มีข่าวล่าสุด')
                     )
                 ),
                 pendingNewCount > 0 && browsingOlder && React.createElement('button', {
@@ -2766,7 +2900,7 @@ const FacebookLatestTicker = () => {
                     onScroll: handleTickerScroll,
                     title: 'เลื่อนลงเพื่อดูข่าวเก่า — ข่าวใหม่ล่าสุดอยู่ด้านบน'
                 },
-                    renderNewsRows('fb-pip-row', 'fb-pip-meta', 'fb-pip-time', 'fb-pip-source', 'fb-pip-row-title') || React.createElement('div', { className: 'fb-pip-empty' }, monitorState.connected ? 'ยังไม่มีข่าวล่าสุด' : 'กำลังเชื่อมต่อระบบข่าว VPS…')
+                    renderNewsRows('fb-pip-row', 'fb-pip-meta', 'fb-pip-time', 'fb-pip-source', 'fb-pip-row-title') || React.createElement('div', { className: 'fb-pip-empty' }, 'ยังไม่มีข่าวล่าสุด')
                 ),
                 pendingNewCount > 0 && browsingOlder && React.createElement('button', { type: 'button', className: 'fb-pip-new', onClick: () => scrollToLatest('smooth') }, `↑ มีข่าวใหม่ ${pendingNewCount} ข่าว`)
             ),
@@ -2794,8 +2928,6 @@ const FacebookLatestTicker = () => {
 };
 
 // --- Main App ---
-// Temporarily disabled: set true to restore the news monitor.
-const ENABLE_FACEBOOK_NEWS_MONITOR = true;
 const App = () => {
     const [user, setUser] = useState(null);
     const [news, setNews] = useState([]);
@@ -2863,7 +2995,7 @@ const App = () => {
                 React.createElement("p", { className: "text-gray-600 font-semibold text-sm animate-pulse" }, loading ? "\u0E01\u0E33\u0E25\u0E31\u0E07\u0E40\u0E15\u0E23\u0E35\u0E22\u0E21\u0E23\u0E30\u0E1A\u0E1A..." : "\u0E01\u0E33\u0E25\u0E31\u0E07\u0E42\u0E2B\u0E25\u0E14\u0E02\u0E48\u0E32\u0E27\u0E1B\u0E23\u0E30\u0E08\u0E33\u0E2A\u0E31\u0E1B\u0E14\u0E32\u0E2B\u0E4C..."),
                 !loading && React.createElement("p", { className: "text-gray-400 text-xs mt-2 leading-relaxed" }, "\u0E23\u0E39\u0E1B\u0E02\u0E48\u0E32\u0E27\u0E2D\u0E32\u0E08\u0E21\u0E35\u0E08\u0E33\u0E19\u0E27\u0E19\u0E21\u0E32\u0E01 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E23\u0E2D\u0E2A\u0E31\u0E01\u0E04\u0E23\u0E39\u0E48\u0E1A\u0E19\u0E21\u0E37\u0E2D\u0E16\u0E37\u0E2D"))));
     return (React.createElement("div", { className: "min-h-screen pb-24 fb-dashboard-root" },
-        ENABLE_FACEBOOK_NEWS_MONITOR && React.createElement(FacebookLatestTicker, null),
+        React.createElement(FacebookLatestTicker, null),
         showUpdateAlert && (React.createElement("div", { className: "bg-gradient-to-r from-blue-600 to-indigo-600 px-4 md:px-8 py-2.5 flex items-center justify-between text-white text-sm shadow-sm relative z-50" },
             React.createElement("div", { className: "flex items-center gap-2 md:gap-3 overflow-hidden" },
                 React.createElement("div", { className: "bg-white/20 p-1.5 rounded-full flex items-center justify-center shrink-0" },
@@ -2881,6 +3013,7 @@ const App = () => {
                     React.createElement("h1", { className: "cm108-topbar-title text-base sm:text-lg font-bold text-gray-800 tracking-tight leading-tight break-words max-w-full" }, "\u0E23\u0E27\u0E21\u0E02\u0E48\u0E32\u0E27\u0E23\u0E32\u0E22\u0E27\u0E31\u0E19 CM108"),
                     React.createElement("span", { className: "cm108-topbar-subtitle text-[10px] text-orange-500 font-bold mt-1 tracking-wide leading-tight max-w-full" }, "*\u0E02\u0E48\u0E32\u0E27\u0E08\u0E30\u0E16\u0E39\u0E01\u0E25\u0E1A\u0E2D\u0E31\u0E15\u0E42\u0E19\u0E21\u0E31\u0E15\u0E34\u0E40\u0E21\u0E37\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38\u0E40\u0E01\u0E34\u0E19 60 \u0E27\u0E31\u0E19"))),
             React.createElement("div", { className: "cm108-topbar-actions flex items-center gap-2 sm:gap-3 justify-end shrink-0" },
+                React.createElement('select', {value:FB_MONITOR_SOURCE,onChange:e=>switchFacebookMonitorSource(e.target.value),title:'เลือกแหล่งข่าวด้านขวา','aria-label':'เลือกแหล่งข่าวด้านขวา',className:'text-xs font-semibold bg-white border border-blue-200 text-blue-700 rounded-lg px-2 py-2 max-w-[110px]'},React.createElement('option',{value:'local'},'Windows'),React.createElement('option',{value:'vps'},'VPS')),
                 view === 'dashboard' && (React.createElement("button", { onClick: () => setView('standalone-editor'), className: "cm108-topbar-editbtn bg-white border border-gray-200 text-gray-700 hover:text-indigo-600 px-3 sm:px-3.5 md:px-4 py-2 rounded-full font-bold shadow-sm flex items-center gap-1.5 md:gap-2 transition-all active:scale-95 text-[13px] sm:text-sm whitespace-nowrap shrink-0", title: "\u0E40\u0E04\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E21\u0E37\u0E2D\u0E41\u0E01\u0E49\u0E1B\u0E01\u0E2D\u0E34\u0E2A\u0E23\u0E30" },
                     React.createElement(Icon, { name: "image-plus", size: 18 }),
                     React.createElement("span", { className: "sm:hidden whitespace-nowrap" }, "\u0E41\u0E01\u0E49\u0E27\u0E31\u0E19\u0E17\u0E35\u0E48\u0E02\u0E48\u0E32\u0E27"),
