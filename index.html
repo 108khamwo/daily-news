@@ -6,10 +6,10 @@
     <title>รวมข่าวรายวัน CM108</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico?v=0167">
     <link rel="shortcut icon" href="favicon.ico?v=0167">
-    <meta name="cm108-dashboard-version" content="0.1.121">
+    <meta name="cm108-dashboard-version" content="0.1.122">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.121';
+        const CURRENT_DASHBOARD_VERSION = '0.1.122';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -306,6 +306,17 @@
             .fb-monitor-ticker-row { min-height: 56px; padding: 7px 12px; }
             .fb-monitor-mobile-label { display: inline; }
             .fb-monitor-desktop-label { display: none; }
+        }
+        .cm108-news-source-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; padding:7px 20px; background:#fff; border-bottom:1px solid #e2e8f0; font-size:12px; color:#475569; max-width:100%; }
+        .cm108-news-source-bar label { font-weight:600; flex:0 0 auto; }
+        .cm108-news-source-bar select { min-width:0; max-width:100%; color:#0369a1; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; padding:7px 10px; font:inherit; font-weight:600; }
+        .cm108-news-source-active { border-radius:999px; background:#e0f2fe; color:#075985; font-weight:700; padding:5px 9px; white-space:nowrap; }
+        .cm108-news-source-active.is-vps { background:#fef3c7; color:#92400e; }
+        @media (max-width:640px) {
+            .cm108-news-source-bar { justify-content:space-between; padding:7px 10px; gap:6px; }
+            .cm108-news-source-bar select { flex:1 1 100px; font-size:13px; min-height:36px; }
+            .cm108-news-source-active { font-size:11px; }
+            html.cm108-android .cm108-topbar-title, html.cm108-android .cm108-topbar-subtitle { white-space:normal !important; overflow-wrap:anywhere; }
         }
         @media (max-width: 640px) {
             html.cm108-android .cm108-topbar {
@@ -819,17 +830,23 @@ const searchAllExistingNews = async (rawQuery) => {
 
 // --- Facebook News Chiang Mai Monitor 24 Hrs.: ข่าวล่าสุดในวง LAN ---
 // ค่าเริ่มต้นของเครื่อง Admin ในวง LAN (เปลี่ยนได้จากปุ่ม "ตั้งค่า IP" เมื่อเชื่อมต่อไม่ได้)
-const FB_MONITOR_SOURCE_KEY = 'cm108_monitor_source_v1';
-const FB_MONITOR_SOURCE = (() => { try { const q = new URLSearchParams(location.search).get('monitor_source'); if (q === 'local' || q === 'vps') { localStorage.setItem(FB_MONITOR_SOURCE_KEY,q); return q; } return localStorage.getItem(FB_MONITOR_SOURCE_KEY) === 'vps' ? 'vps' : 'local'; } catch(e) { return 'local'; } })();
-const FB_MONITOR_USE_VPS = FB_MONITOR_SOURCE === 'vps';
+// v0.1.122: Windows is preferred; manual overrides are optional.
+const FB_MONITOR_SOURCE_KEY = 'cm108_monitor_preference_v2';
+const getFacebookMonitorSourcePreference = () => {
+    try { const value = localStorage.getItem(FB_MONITOR_SOURCE_KEY); return ['auto','local','vps'].includes(value) ? value : 'auto'; }
+    catch(e) { return 'auto'; }
+};
+let FB_MONITOR_SOURCE = getFacebookMonitorSourcePreference() === 'vps' ? 'vps' : 'local';
+let FB_MONITOR_USE_VPS = FB_MONITOR_SOURCE === 'vps';
 const FB_MONITOR_VPS_API = 'https://cm108-news-api.108khamwo.workers.dev';
 const FB_MONITOR_VPS_WEB = 'https://news.103-91-205-69.sslip.io';
-const switchFacebookMonitorSource = value => {
-    if (!['local','vps'].includes(value) || value === FB_MONITOR_SOURCE) return;
-    try { localStorage.setItem(FB_MONITOR_SOURCE_KEY,value); } catch(e) {}
-    const u = new URL((value === 'vps' && getFacebookMonitorReturnUrl()) || location.href);
-    u.searchParams.set('monitor_source',value);
-    location.assign(u.toString());
+let fbSourceEpoch = 0;
+const setFacebookMonitorActiveSource = source => {
+    if (FB_MONITOR_SOURCE === source) return;
+    FB_MONITOR_SOURCE = source;
+    FB_MONITOR_USE_VPS = source === 'vps';
+    FB_MONITOR_IS_IOS_GITHUB = !FB_MONITOR_USE_VPS && FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && location.protocol === 'https:';
+    fbSourceEpoch++;
 };
 const FB_MONITOR_MDNS_URL = 'http://cm108-monitor.local:8787';
 const FB_MONITOR_LOOPBACK_URL = 'http://127.0.0.1:8787';
@@ -970,23 +987,76 @@ const fetchFacebookMonitorRemoteNetworkHint = () =>
 let fbPolicyPending = null;
 let fbPolicyCheckedAt = 0;
 let fbPolicyMode = 'google';
-const refreshFacebookMonitorPolicy = async () => {
-    if (FB_MONITOR_USE_VPS) return 'lan';
-    if (FB_MONITOR_IS_LOCAL_DASHBOARD) return getFacebookMonitorConnectionMode();
+let fbPolicyHint = null;
+let fbPolicySequence = 0;
+const readWindowsPolicyHint = async () => {
     if (fbPolicyPending) return fbPolicyPending;
-    if (Date.now() - fbPolicyCheckedAt < 10000) return fbPolicyMode;
+    if (fbPolicyCheckedAt && Date.now() - fbPolicyCheckedAt < 10000) return fbPolicyHint;
     fbPolicyPending = (async () => {
         try {
-            const data = await fetchFacebookMonitorRemoteNetworkHint();
+            const data = await fetchFacebookMonitorRemoteJsonpOnce('cm108PolicyV122_' + Date.now() + '_' + (++fbPolicySequence), {api:'network_hint'}, 25000);
             const raw = data && (data.connection_mode || data.monitor_connection_mode);
-            fbPolicyMode = data && data.ok === true && ['auto','lan','google'].includes(raw) ? raw : 'google';
-        } catch (e) { fbPolicyMode = 'google'; }
+            fbPolicyHint = data && data.ok === true ? data : null;
+            fbPolicyMode = fbPolicyHint && ['auto','lan','google'].includes(raw) ? raw : 'google';
+        } catch (e) { fbPolicyHint = null; fbPolicyMode = 'google'; }
         saveFacebookMonitorConnectionMode(fbPolicyMode);
         fbPolicyCheckedAt = Date.now();
-        return fbPolicyMode;
+        return fbPolicyHint;
     })();
     try { return await fbPolicyPending; } finally { fbPolicyPending = null; }
 };
+const refreshFacebookMonitorPolicy = async () => {
+    if (FB_MONITOR_USE_VPS) return 'lan';
+    if (FB_MONITOR_IS_LOCAL_DASHBOARD) return getFacebookMonitorConnectionMode();
+    await readWindowsPolicyHint();
+    return fbPolicyMode;
+};
+
+// Health checks use the service's presence/scheduler, not the age of a news headline.
+const windowsHintHealth = (hint, now = Date.now()) => {
+    if (!hint || hint.ok !== true) return 'unknown';
+    if (hint.monitor_update_enabled === false) return 'stopped';
+    if (hint.monitor_online !== true) return 'down';
+    const seen = Date.parse(String(hint.monitor_last_seen_at || ''));
+    if (Number.isFinite(seen) && now - seen > 150000) return 'down';
+    return 'up';
+};
+const apiHealth = data => {
+    if (!data || data.ok === false || !Array.isArray(data.items)) return 'down';
+    return data.scheduler_enabled === false ? 'stopped' : 'up';
+};
+const probeNewsApiHealth = async (base, local = false) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), local ? 5000 : 10000);
+    try {
+        const options = {cache:'no-store',signal:controller.signal};
+        if (local && !FB_MONITOR_IS_LOCAL_DASHBOARD) options.targetAddressSpace = getFacebookMonitorTargetAddressSpace(base);
+        const response = await fetch(base + '/api/public/latest?limit=1', options);
+        if (!response.ok) return 'down';
+        return apiHealth(await response.json());
+    } catch(e) { return 'down'; }
+    finally { clearTimeout(timer); }
+};
+const probeWindowsHealth = async () => {
+    const hint = await readWindowsPolicyHint();
+    const mode = hint ? fbPolicyMode : (FB_MONITOR_IS_LOCAL_DASHBOARD ? (()=>{try{return normalizeFacebookMonitorConnectionMode(localStorage.getItem(FB_MONITOR_CONNECTION_MODE_KEY)||'google');}catch(e){return 'google';}})() : 'google');
+    const cloud = windowsHintHealth(hint);
+    // Only probe LAN if the admin explicitly permits LAN. Never probe it after
+    // a missing/unavailable cloud policy, or in Google-only mode.
+    if (mode === 'google') return cloud;
+    if (mode === 'auto' && cloud === 'up') return 'up';
+    if (mode === 'auto' && cloud === 'stopped') return 'stopped';
+    if (!hint && !FB_MONITOR_IS_LOCAL_DASHBOARD) return 'unknown';
+    if (FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD) return cloud;
+    const candidates = getFacebookMonitorCandidates('', true);
+    const checks = await Promise.all(candidates.map(base => probeNewsApiHealth(base,true)));
+    if (checks.includes('up')) return 'up';
+    if (checks.includes('stopped')) return 'stopped';
+    return mode === 'auto' ? cloud : 'down';
+};
+const advanceSourceHealth = (counts, health) => health === 'up'
+    ? {up:counts.up+1,down:0}
+    : {up:0,down:health === 'stopped' ? Math.max(2,counts.down+1) : counts.down+1};
 
 const remoteInteractionTailLooksLikeUi = value => {
     const t = String(value || '').replace(/\s+/g, ' ').trim().replace(/^[ ·•.\-…]+|[ ·•.\-…]+$/g, '');
@@ -1148,7 +1218,7 @@ const FB_MONITOR_IS_APPLE_MOBILE = (() => {
     return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 })();
 const FB_MONITOR_IS_LOCAL_DASHBOARD = window.location.port === '8787';
-const FB_MONITOR_IS_IOS_GITHUB = !FB_MONITOR_USE_VPS && FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && window.location.protocol === 'https:';
+let FB_MONITOR_IS_IOS_GITHUB = !FB_MONITOR_USE_VPS && FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && window.location.protocol === 'https:';
 const getFacebookMonitorReturnUrl = () => {
     if (!FB_MONITOR_IS_LOCAL_DASHBOARD) return '';
     try {
@@ -1203,8 +1273,8 @@ const getFacebookMonitorBase = () => {
     if (window.location.port === '8787') return window.location.origin;
     return FB_MONITOR_MDNS_URL;
 };
-const getFacebookMonitorCandidates = (preferred = '') => {
-    if (FB_MONITOR_USE_VPS) return [FB_MONITOR_VPS_API];
+const getFacebookMonitorCandidates = (preferred = '', forceLocal = false) => {
+    if (FB_MONITOR_USE_VPS && !forceLocal) return [FB_MONITOR_VPS_API];
     if (FB_MONITOR_IS_LOCAL_DASHBOARD) return [window.location.origin];
     const saved = getFacebookMonitorSavedFallback();
     const savedHost = getFacebookMonitorSavedHost();
@@ -1340,7 +1410,10 @@ const getFacebookMonitorTargetAddressSpace = (url) => {
     } catch (e) { return 'local'; }
 };
 const fetchFacebookMonitor = async (url, timeoutMs = 20000) => {
+    const epoch = fbSourceEpoch;
+    if (FB_MONITOR_USE_VPS !== (new URL(url).origin === FB_MONITOR_VPS_API)) throw new Error('Source changed');
     if (!FB_MONITOR_USE_VPS && !FB_MONITOR_IS_LOCAL_DASHBOARD && await refreshFacebookMonitorPolicy() === 'google') throw new Error('Google Remote only');
+    if (epoch !== fbSourceEpoch) throw new Error('Source changed');
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -1389,7 +1462,16 @@ const saveFacebookMonitorReadKeys = (keys) => {
         return new Set(Array.from(keys).slice(-FB_MONITOR_READ_STORAGE_MAX));
     }
 };
-const FacebookLatestTicker = () => {
+const FacebookLatestTicker = ({source}) => {
+    // Capture source for this instance; remount only the ticker on a switch.
+    const FB_MONITOR_USE_VPS = source === 'vps';
+    const FB_MONITOR_IS_IOS_GITHUB = !FB_MONITOR_USE_VPS && FB_MONITOR_IS_APPLE_MOBILE && !FB_MONITOR_IS_LOCAL_DASHBOARD && location.protocol === 'https:';
+    const sourceEpoch = fbSourceEpoch;
+    const sourceCurrent = () => sourceEpoch === fbSourceEpoch;
+    useEffect(() => () => {
+        remoteFastSeqRef.current++;
+        remoteBackgroundSeqRef.current++;
+    }, []);
     const [playItems, setPlayItems] = useState([]);
     const [monitorState, setMonitorState] = useState({ loading: true, connected: false, running: false, schedulerEnabled: null, updatedAt: null, checkIntervalMinutes: 10, displayLimit: 50, displayHours: 24, historyHours: 72, availableCount: 0, retainedCount: 0, cycleCount: 0, currentCycleNumber: 0, nextRunAt: null, runTotalPages: 0, runCompletedPages: 0 });
     const [showUpdateNotice, setShowUpdateNotice] = useState(false);
@@ -1566,7 +1648,7 @@ const FacebookLatestTicker = () => {
     // share the same IPv4 WAN or IPv6 /64 prefix, use a top-level navigation to
     // the Monitor's current LAN URL (top-level HTTP navigation is allowed).
     const tryIosNetworkFingerprintSwitch = async (hint = null, force = false) => {
-        if (!FB_MONITOR_IS_IOS_GITHUB || iosNetworkFingerprintBusyRef.current) return false;
+        if (!sourceCurrent() || !FB_MONITOR_IS_IOS_GITHUB || iosNetworkFingerprintBusyRef.current) return false;
 
         // v0.1.91: Google-only must be a hard lock on iOS too.  Older builds
         // ran the network-fingerprint handoff independently from the selected
@@ -1586,7 +1668,7 @@ const FacebookLatestTicker = () => {
             if (hintedRawMode) saveFacebookMonitorConnectionMode(effectiveMode);
             if (effectiveMode === 'google') return false;
 
-            if (!await facebookMonitorIosMatchesNetworkHint(data)) return false;
+            if (!await facebookMonitorIosMatchesNetworkHint(data) || !sourceCurrent()) return false;
             const lanBase = normalizeFacebookMonitorBase(data.monitor_lan_url);
             if (!lanBase) return false;
             try { localStorage.setItem('fb_monitor_base_url', lanBase); } catch (e) { }
@@ -1877,6 +1959,7 @@ const FacebookLatestTicker = () => {
     };
 
     const loadRemoteCloudHistory = async (seq, totalHint = null) => {
+        if (!sourceCurrent()) return;
         let lastMeta = null;
         let lastData = null;
         let exactItems = [];
@@ -2002,6 +2085,7 @@ const FacebookLatestTicker = () => {
     };
 
     const loadRemoteCloudFeed = async (silent = false, wake = false) => {
+        if (!sourceCurrent()) return null;
         // A resumed interval can fire at the same moment as the wake request.
         // Never let that queued normal poll supersede the wake request.
         if (!wake && silent && remoteWakeBusyRef.current) return;
@@ -2025,7 +2109,7 @@ const FacebookLatestTicker = () => {
             const data = wake
                 ? await fetchFacebookMonitorRemoteFeedWake(15, 9000)
                 : await fetchFacebookMonitorRemoteFeed(15, 0, true, 35000, 2);
-            if (fastSeq !== remoteFastSeqRef.current) return;
+            if (!sourceCurrent() || fastSeq !== remoteFastSeqRef.current) return;
             if (!data || data.ok !== true || data.read_only !== true || !Array.isArray(data.items)) {
                 throw new Error(String(data && (data.error || data.message) || 'REMOTE_ERROR'));
             }
@@ -2300,8 +2384,9 @@ const FacebookLatestTicker = () => {
         subnetDiscoveryBusyRef.current = true;
         try {
             const discovered = await discoverFacebookMonitorBySubnet(monitorBaseRef.current || monitorBase);
-            if (discovered && discovered.base) {
+            if (sourceCurrent() && discovered && discovered.base) {
                 const data = await fetchMonitorSnapshot(discovered.base, 4000);
+                if (!sourceCurrent()) return;
                 monitorBaseRef.current = discovered.base;
                 rememberFacebookMonitorNetwork({ ...discovered.data, ...data }, discovered.base);
                 setAllNewsBase(resolveFacebookMonitorAllNewsBase(data, discovered.base));
@@ -2377,9 +2462,15 @@ const FacebookLatestTicker = () => {
             clearTimeout(connectionWarningTimerRef.current);
             connectionWarningTimerRef.current = null;
         }
+        let latestBusy = false;
         const loadLatest = async () => {
+            if (latestBusy || !sourceCurrent()) return;
+            latestBusy = true;
+            try { await loadLatestOnce(); } finally { latestBusy = false; }
+        };
+        const loadLatestOnce = async () => {
             const preferredMode = await refreshFacebookMonitorPolicy();
-            if (!alive) return;
+            if (!alive || !sourceCurrent()) return;
             if (preferredMode === 'google') {
                 setMonitorState(prev => ({ ...prev, loading:false, connected:false, running:false }));
                 setFeedMode('remote');
@@ -2398,7 +2489,7 @@ const FacebookLatestTicker = () => {
                 const result = await fetchQuickMonitorSnapshot();
                 const data = result.data;
                 const usedMonitorBase = result.base;
-                if (!alive) return;
+                if (!alive || !sourceCurrent()) return;
                 const nextAllNewsBase = resolveFacebookMonitorAllNewsBase(data, usedMonitorBase);
                 setAllNewsBase(nextAllNewsBase);
                 const serverMode = FB_MONITOR_USE_VPS ? 'lan' : normalizeFacebookMonitorConnectionMode(data.connection_mode || preferredMode);
@@ -2507,7 +2598,7 @@ const FacebookLatestTicker = () => {
                     setPlayItems(nextItems);
                 }
             } catch (error) {
-                if (!alive) return;
+                if (!alive || !sourceCurrent()) return;
                 console.warn('เชื่อมต่อ Facebook News Chiang Mai Monitor 24 Hrs. ไม่สำเร็จ', error);
 
                 // If an iPhone/iPad was handed from GitHub to the local page and
@@ -2558,10 +2649,12 @@ const FacebookLatestTicker = () => {
     }, [monitorBase, retryNonce]);
 
     const requestLanAndRetry = async () => {
+        if (!sourceCurrent()) return;
         if (!monitorBase || manualConnecting) return;
         setManualConnecting(true);
         try {
             const result = await fetchAvailableMonitorSnapshot(30000);
+            if (!sourceCurrent()) return;
             const data = result.data;
             const usedMonitorBase = result.base;
             const nextAllNewsBase = resolveFacebookMonitorAllNewsBase(data, usedMonitorBase);
@@ -2951,7 +3044,54 @@ const FacebookLatestTicker = () => {
 };
 
 // --- Main App ---
+const useNewsSource = () => {
+    const [preference,setPreference] = useState(getFacebookMonitorSourcePreference);
+    const [active,setActive] = useState(FB_MONITOR_SOURCE);
+    const generationRef = useRef(0);
+    const changeActive = source => {
+        if (source === FB_MONITOR_SOURCE) return;
+        setFacebookMonitorActiveSource(source);
+        setActive(source);
+    };
+    const choose = value => {
+        if (!['auto','local','vps'].includes(value)) return;
+        generationRef.current++;
+        try { localStorage.setItem(FB_MONITOR_SOURCE_KEY,value); } catch(e) {}
+        setPreference(value);
+        changeActive(value === 'vps' ? 'vps' : 'local');
+    };
+    useEffect(() => {
+        if (preference !== 'auto') return;
+        let cancelled = false, timer = null, inFlight = false;
+        const generation = generationRef.current;
+        let counts = {up:0,down:0};
+        const valid = () => !cancelled && generation === generationRef.current;
+        const run = async () => {
+            if (!valid() || inFlight) return;
+            inFlight = true;
+            if (timer) clearTimeout(timer);
+            try {
+                const health = await probeWindowsHealth();
+                if (!valid()) return;
+                counts = advanceSourceHealth(counts,health);
+                if (FB_MONITOR_SOURCE === 'local' && counts.down >= 2) {
+                    const backup = await probeNewsApiHealth(FB_MONITOR_VPS_API);
+                    if (valid() && backup === 'up') { changeActive('vps'); counts = {up:0,down:0}; }
+                } else if (FB_MONITOR_SOURCE === 'vps' && counts.up >= 2) {
+                    changeActive('local'); counts = {up:0,down:0};
+                }
+            } catch(e) { console.warn('News source health check failed',e); }
+            finally { inFlight = false; if (valid()) timer = setTimeout(run,20000); }
+        };
+        const wake = () => { if (document.visibilityState === 'visible') run(); };
+        run();
+        document.addEventListener('visibilitychange',wake);
+        return () => { cancelled = true; clearTimeout(timer); document.removeEventListener('visibilitychange',wake); };
+    }, [preference]);
+    return {preference,active,choose};
+};
 const App = () => {
+    const newsSource = useNewsSource();
     const [user, setUser] = useState(null);
     const [news, setNews] = useState([]);
     const [view, setView] = useState('dashboard');
@@ -3018,7 +3158,7 @@ const App = () => {
                 React.createElement("p", { className: "text-gray-600 font-semibold text-sm animate-pulse" }, loading ? "\u0E01\u0E33\u0E25\u0E31\u0E07\u0E40\u0E15\u0E23\u0E35\u0E22\u0E21\u0E23\u0E30\u0E1A\u0E1A..." : "\u0E01\u0E33\u0E25\u0E31\u0E07\u0E42\u0E2B\u0E25\u0E14\u0E02\u0E48\u0E32\u0E27\u0E1B\u0E23\u0E30\u0E08\u0E33\u0E2A\u0E31\u0E1B\u0E14\u0E32\u0E2B\u0E4C..."),
                 !loading && React.createElement("p", { className: "text-gray-400 text-xs mt-2 leading-relaxed" }, "\u0E23\u0E39\u0E1B\u0E02\u0E48\u0E32\u0E27\u0E2D\u0E32\u0E08\u0E21\u0E35\u0E08\u0E33\u0E19\u0E27\u0E19\u0E21\u0E32\u0E01 \u0E01\u0E23\u0E38\u0E13\u0E32\u0E23\u0E2D\u0E2A\u0E31\u0E01\u0E04\u0E23\u0E39\u0E48\u0E1A\u0E19\u0E21\u0E37\u0E2D\u0E16\u0E37\u0E2D"))));
     return (React.createElement("div", { className: "min-h-screen pb-24 fb-dashboard-root" },
-        React.createElement(FacebookLatestTicker, null),
+        React.createElement(FacebookLatestTicker, {key:newsSource.active,source:newsSource.active}),
         showUpdateAlert && (React.createElement("div", { className: "bg-gradient-to-r from-blue-600 to-indigo-600 px-4 md:px-8 py-2.5 flex items-center justify-between text-white text-sm shadow-sm relative z-50" },
             React.createElement("div", { className: "flex items-center gap-2 md:gap-3 overflow-hidden" },
                 React.createElement("div", { className: "bg-white/20 p-1.5 rounded-full flex items-center justify-center shrink-0" },
@@ -3036,7 +3176,6 @@ const App = () => {
                     React.createElement("h1", { className: "cm108-topbar-title text-base sm:text-lg font-bold text-gray-800 tracking-tight leading-tight break-words max-w-full" }, "\u0E23\u0E27\u0E21\u0E02\u0E48\u0E32\u0E27\u0E23\u0E32\u0E22\u0E27\u0E31\u0E19 CM108"),
                     React.createElement("span", { className: "cm108-topbar-subtitle text-[10px] text-orange-500 font-bold mt-1 tracking-wide leading-tight max-w-full" }, "*\u0E02\u0E48\u0E32\u0E27\u0E08\u0E30\u0E16\u0E39\u0E01\u0E25\u0E1A\u0E2D\u0E31\u0E15\u0E42\u0E19\u0E21\u0E31\u0E15\u0E34\u0E40\u0E21\u0E37\u0E48\u0E2D\u0E2D\u0E32\u0E22\u0E38\u0E40\u0E01\u0E34\u0E19 60 \u0E27\u0E31\u0E19"))),
             React.createElement("div", { className: "cm108-topbar-actions flex items-center gap-2 sm:gap-3 justify-end shrink-0" },
-                React.createElement('select', {value:FB_MONITOR_SOURCE,onChange:e=>switchFacebookMonitorSource(e.target.value),title:'เลือกแหล่งข่าวด้านขวา','aria-label':'เลือกแหล่งข่าวด้านขวา',className:'text-xs font-semibold bg-white border border-blue-200 text-blue-700 rounded-lg px-2 py-2 max-w-[110px]'},React.createElement('option',{value:'local'},'Windows'),React.createElement('option',{value:'vps'},'VPS')),
                 view === 'dashboard' && (React.createElement("button", { onClick: () => setView('standalone-editor'), className: "cm108-topbar-editbtn bg-white border border-gray-200 text-gray-700 hover:text-indigo-600 px-3 sm:px-3.5 md:px-4 py-2 rounded-full font-bold shadow-sm flex items-center gap-1.5 md:gap-2 transition-all active:scale-95 text-[13px] sm:text-sm whitespace-nowrap shrink-0", title: "\u0E40\u0E04\u0E23\u0E37\u0E48\u0E2D\u0E07\u0E21\u0E37\u0E2D\u0E41\u0E01\u0E49\u0E1B\u0E01\u0E2D\u0E34\u0E2A\u0E23\u0E30" },
                     React.createElement(Icon, { name: "image-plus", size: 18 }),
                     React.createElement("span", { className: "sm:hidden whitespace-nowrap" }, "\u0E41\u0E01\u0E49\u0E27\u0E31\u0E19\u0E17\u0E35\u0E48\u0E02\u0E48\u0E32\u0E27"),
@@ -3047,6 +3186,13 @@ const App = () => {
                     React.createElement("span", { className: "hidden sm:inline" }, "\u0E40\u0E1E\u0E34\u0E48\u0E21\u0E02\u0E48\u0E32\u0E27\u0E43\u0E2B\u0E21\u0E48"))) : (React.createElement("button", { onClick: () => { setEditingItem(null); setView('dashboard'); }, className: "text-gray-500 hover:text-gray-800 font-bold flex items-center gap-1.5 transition-colors text-sm px-4 py-2 bg-gray-100 rounded-full hover:bg-gray-200" },
                     React.createElement(Icon, { name: "arrow-left", size: 16 }),
                     " \u0E01\u0E25\u0E31\u0E1A\u0E2B\u0E19\u0E49\u0E32\u0E2B\u0E25\u0E31\u0E01")))),
+        React.createElement('div',{className:'cm108-news-source-bar'},
+            React.createElement('label',{htmlFor:'cm108-news-source'},'แหล่งข่าว'),
+            React.createElement('select',{id:'cm108-news-source',value:newsSource.preference,onChange:e=>newsSource.choose(e.target.value),'aria-label':'เลือกแหล่งข่าว'},
+                React.createElement('option',{value:'auto'},'อัตโนมัติ'),
+                React.createElement('option',{value:'local'},'Windows เท่านั้น'),
+                React.createElement('option',{value:'vps'},'VPS เท่านั้น')),
+            React.createElement('span',{className:'cm108-news-source-active '+(newsSource.active==='vps'?'is-vps':''),role:'status'},newsSource.active==='vps'?(newsSource.preference==='auto'?'VPS สำรอง':'VPS'):(newsSource.preference==='auto'?'Windows หลัก':'Windows'))),
         React.createElement("main", { className: "max-w-6xl mx-auto px-4 md:px-6 mt-8" }, view === 'dashboard' ? (React.createElement(Dashboard, { news: news, dataLoading: dataLoading, onEdit: (item) => { setEditingItem(item); setView('admin'); }, onLoadMoreWeeks: loadMoreWeeks, canLoadMoreWeeks: loadedPreviousWeeks < MAX_PREVIOUS_WEEKS, olderNewsLoading: olderNewsLoading })) : view === 'standalone-editor' ? (React.createElement(StandaloneEditor, null)) : (React.createElement(AdminPanel, { onCancel: () => { setEditingItem(null); setView('dashboard'); }, editingItem: editingItem, db: db, appId: appId })))));
 };
 // --- Standalone Editor Component ---
