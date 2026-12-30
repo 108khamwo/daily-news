@@ -6,10 +6,10 @@
     <title>รวมข่าวรายวัน CM108</title>
     <link rel="icon" type="image/x-icon" href="favicon.ico?v=0167">
     <link rel="shortcut icon" href="favicon.ico?v=0167">
-    <meta name="cm108-dashboard-version" content="0.1.122">
+    <meta name="cm108-dashboard-version" content="0.1.123">
     <script>
     (() => {
-        const CURRENT_DASHBOARD_VERSION = '0.1.122';
+        const CURRENT_DASHBOARD_VERSION = '0.1.123';
         const CHECK_EVERY_MS = 60000;
         const RELOAD_ATTEMPT_KEY = 'cm108_dashboard_reload_attempt_v1104';
         let checking = false;
@@ -3195,6 +3195,31 @@ const App = () => {
             React.createElement('span',{className:'cm108-news-source-active '+(newsSource.active==='vps'?'is-vps':''),role:'status'},newsSource.active==='vps'?(newsSource.preference==='auto'?'VPS สำรอง':'VPS'):(newsSource.preference==='auto'?'Windows หลัก':'Windows'))),
         React.createElement("main", { className: "max-w-6xl mx-auto px-4 md:px-6 mt-8" }, view === 'dashboard' ? (React.createElement(Dashboard, { news: news, dataLoading: dataLoading, onEdit: (item) => { setEditingItem(item); setView('admin'); }, onLoadMoreWeeks: loadMoreWeeks, canLoadMoreWeeks: loadedPreviousWeeks < MAX_PREVIOUS_WEEKS, olderNewsLoading: olderNewsLoading })) : view === 'standalone-editor' ? (React.createElement(StandaloneEditor, null)) : (React.createElement(AdminPanel, { onCancel: () => { setEditingItem(null); setView('dashboard'); }, editingItem: editingItem, db: db, appId: appId })))));
 };
+// --- Normalize cover images before editing date / frame ---
+const COVER_EDIT_WIDTH = 960;
+const COVER_EDIT_HEIGHT = 1200;
+const normalizeCoverForDateEditor = (source) => {
+    const width = source.naturalWidth || source.width;
+    const height = source.naturalHeight || source.height;
+    if (!width || !height) throw new Error('ขนาดภาพไม่ถูกต้อง');
+    const canvas = document.createElement('canvas');
+    canvas.width = COVER_EDIT_WIDTH;
+    canvas.height = COVER_EDIT_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    // Fit the whole original cover. Never crop headlines or stretch the image.
+    const scale = Math.min(COVER_EDIT_WIDTH / width, COVER_EDIT_HEIGHT / height);
+    const drawWidth = Math.round(width * scale);
+    const drawHeight = Math.round(height * scale);
+    if (drawWidth !== COVER_EDIT_WIDTH || drawHeight !== COVER_EDIT_HEIGHT) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(source, Math.floor((canvas.width - drawWidth) / 2),
+        Math.floor((canvas.height - drawHeight) / 2), drawWidth, drawHeight);
+    return canvas;
+};
 // --- Standalone Editor Component ---
 const StandaloneEditor = () => {
     const canvasRef = useRef(null);
@@ -3260,27 +3285,40 @@ const StandaloneEditor = () => {
             img.src = directLogoUrl;
         }
     }, [useFrame, frameImage]);
+    const uploadSequenceRef = useRef(0);
     const handleImageUpload = (e) => {
         const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                const img = new Image();
-                img.onload = () => {
-                    setImage(img);
-                };
-                img.src = event.target.result;
-            };
-            reader.readAsDataURL(file);
-        }
+        if (!file) return;
+        const sequence = ++uploadSequenceRef.current;
+        setImage(null);
+        e.target.value = '';
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                if (sequence === uploadSequenceRef.current)
+                    setImage(normalizeCoverForDateEditor(img));
+            } catch (error) {
+                if (sequence === uploadSequenceRef.current)
+                    alert('ไม่สามารถปรับขนาดรูปภาพได้ กรุณาลองใหม่');
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            if (sequence === uploadSequenceRef.current)
+                alert('ไม่สามารถเปิดรูปภาพนี้ได้ กรุณาเลือกภาพใหม่');
+        };
+        img.src = url;
     };
     const drawCanvas = () => {
         if (!image || !canvasRef.current)
             return;
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        canvas.width = image.width;
-        canvas.height = image.height;
+        canvas.width = COVER_EDIT_WIDTH;
+        canvas.height = COVER_EDIT_HEIGHT;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         // 1. วาดรูปภาพหลักและกรอบให้เสร็จก่อน
@@ -3342,16 +3380,20 @@ const StandaloneEditor = () => {
         }
     };
     useEffect(() => {
-        if (image) {
+        if (!image) return;
+        let cancelled = false;
+        drawCanvas();
+        if (document.fonts && document.fonts.load) {
             document.fonts.load(`600 ${fontSize}px "Prompt"`).then(() => {
-                const timer = setTimeout(drawCanvas, 50);
-                return () => clearTimeout(timer);
-            });
+                if (!cancelled) drawCanvas();
+            }).catch(() => {});
         }
+        return () => { cancelled = true; };
     }, [image, day, month, year, rectY, rectHeight, fontSize, dateXOffset, useFrame, frameImage, showDate, isMourningMode, mourningIntensity]);
     const downloadImage = async () => {
-        if (!canvasRef.current)
+        if (!image || !canvasRef.current)
             return;
+        drawCanvas();
         await saveImageToDevice({
             canvas: canvasRef.current,
             filename: `edited-news-${day}-${month + 1}-${year}.png`,
@@ -3464,7 +3506,7 @@ const StandaloneEditor = () => {
                                 React.createElement("div", { className: "flex justify-between items-end mb-1" },
                                     React.createElement("label", { className: "text-xs font-bold text-gray-500" }, "\u0E15\u0E33\u0E41\u0E2B\u0E19\u0E48\u0E07\u0E41\u0E19\u0E27\u0E15\u0E31\u0E49\u0E07 (Y)"),
                                     React.createElement("span", { className: "text-[10px] font-bold text-blue-600 bg-blue-100 px-2 py-0.5 rounded" }, rectY)),
-                                React.createElement("input", { type: "range", min: "0", max: image ? image.height : 2000, value: rectY, onChange: (e) => setRectY(parseInt(e.target.value)), className: "w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-500" })),
+                                React.createElement("input", { type: "range", min: "0", max: COVER_EDIT_HEIGHT, value: rectY, onChange: (e) => setRectY(parseInt(e.target.value)), className: "w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-500" })),
                             React.createElement("div", null,
                                 React.createElement("div", { className: "flex justify-between items-end mb-1" },
                                     React.createElement("label", { className: "text-xs font-bold text-gray-500" }, "\u0E04\u0E27\u0E32\u0E21\u0E2B\u0E19\u0E32\u0E41\u0E16\u0E1A\u0E14\u0E33"),
@@ -3485,7 +3527,7 @@ const StandaloneEditor = () => {
                                 React.createElement(Icon, { name: "image", size: 32, className: "text-gray-300" })),
                             React.createElement("p", { className: "font-medium" }, "\u0E2D\u0E31\u0E1B\u0E42\u0E2B\u0E25\u0E14\u0E23\u0E39\u0E1B\u0E20\u0E32\u0E1E\u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E14\u0E39\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07"))),
                         React.createElement("canvas", { ref: canvasRef, className: "max-w-full h-auto max-h-[70vh] shadow-xl rounded-lg", style: { display: image ? 'block' : 'none' } }),
-                        image && React.createElement("p", { className: "mt-4 text-xs text-gray-400 font-medium absolute bottom-4" }, "\u0E20\u0E32\u0E1E\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07 (\u0E14\u0E32\u0E27\u0E19\u0E4C\u0E42\u0E2B\u0E25\u0E14\u0E14\u0E49\u0E27\u0E22\u0E04\u0E27\u0E32\u0E21\u0E25\u0E30\u0E40\u0E2D\u0E35\u0E22\u0E14\u0E15\u0E49\u0E19\u0E09\u0E1A\u0E31\u0E1A)")))))));
+                        image && React.createElement("p", { className: "mt-4 text-xs text-gray-400 font-medium" }, "ภาพตัวอย่าง · 960 × 1200 พิกเซล")))))));
 };
 // --- Dashboard View ---
 const Dashboard = ({ news, dataLoading, onEdit, onLoadMoreWeeks, canLoadMoreWeeks, olderNewsLoading }) => {
@@ -3741,18 +3783,31 @@ const DateEditorModal = ({ imageUrl, action, onClose, onComplete }) => {
         }
     }, [useFrame, frameImage]);
     useEffect(() => {
+        let cancelled = false;
+        setImage(null);
         const img = new Image();
         img.crossOrigin = "anonymous";
-        img.onload = () => setImage(img);
+        img.onload = () => {
+            if (cancelled) return;
+            try {
+                setImage(normalizeCoverForDateEditor(img));
+            } catch (error) {
+                alert('ไม่สามารถปรับขนาดรูปภาพได้ กรุณาลองใหม่');
+            }
+        };
+        img.onerror = () => {
+            if (!cancelled) alert('ไม่สามารถเปิดรูปภาพต้นฉบับได้ กรุณาลองใหม่');
+        };
         img.src = imageUrl;
+        return () => { cancelled = true; img.onload = null; img.onerror = null; };
     }, [imageUrl]);
     const drawCanvas = () => {
         if (!image || !canvasRef.current)
             return;
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        canvas.width = image.width;
-        canvas.height = image.height;
+        canvas.width = COVER_EDIT_WIDTH;
+        canvas.height = COVER_EDIT_HEIGHT;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         // 1. วาดรูปภาพหลักและกรอบให้เสร็จก่อน
@@ -3814,16 +3869,20 @@ const DateEditorModal = ({ imageUrl, action, onClose, onComplete }) => {
         }
     };
     useEffect(() => {
-        if (image) {
+        if (!image) return;
+        let cancelled = false;
+        drawCanvas();
+        if (document.fonts && document.fonts.load) {
             document.fonts.load(`600 ${fontSize}px "Prompt"`).then(() => {
-                const timer = setTimeout(drawCanvas, 50);
-                return () => clearTimeout(timer);
-            });
+                if (!cancelled) drawCanvas();
+            }).catch(() => {});
         }
+        return () => { cancelled = true; };
     }, [image, day, month, year, rectY, rectHeight, fontSize, dateXOffset, useFrame, frameImage, showDate, isMourningMode, mourningIntensity]);
     const handleConfirm = async () => {
-        if (!canvasRef.current)
+        if (!image || !canvasRef.current)
             return;
+        drawCanvas();
         if (action === 'download') {
             const saved = await saveImageToDevice({
                 canvas: canvasRef.current,
@@ -3927,7 +3986,7 @@ const DateEditorModal = ({ imageUrl, action, onClose, onComplete }) => {
                                 React.createElement("div", { className: "flex justify-between items-end mb-1" },
                                     React.createElement("label", { className: "text-xs font-bold text-gray-500" }, "\u0E15\u0E33\u0E41\u0E2B\u0E19\u0E48\u0E07\u0E41\u0E19\u0E27\u0E15\u0E31\u0E49\u0E07 (Y)"),
                                     React.createElement("span", { className: "text-[10px] font-bold text-blue-600 bg-blue-100 px-2 py-0.5 rounded" }, rectY)),
-                                React.createElement("input", { type: "range", min: "0", max: image ? image.height : 2000, value: rectY, onChange: (e) => setRectY(parseInt(e.target.value)), className: "w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-500" })),
+                                React.createElement("input", { type: "range", min: "0", max: COVER_EDIT_HEIGHT, value: rectY, onChange: (e) => setRectY(parseInt(e.target.value)), className: "w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-500" })),
                             React.createElement("div", null,
                                 React.createElement("div", { className: "flex justify-between items-end mb-1" },
                                     React.createElement("label", { className: "text-xs font-bold text-gray-500" }, "\u0E04\u0E27\u0E32\u0E21\u0E2B\u0E19\u0E32\u0E41\u0E16\u0E1A\u0E14\u0E33"),
@@ -3938,7 +3997,7 @@ const DateEditorModal = ({ imageUrl, action, onClose, onComplete }) => {
                                     React.createElement("label", { className: "text-xs font-bold text-gray-500" }, "\u0E02\u0E19\u0E32\u0E14\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23"),
                                     React.createElement("span", { className: "text-[10px] font-bold text-blue-600 bg-blue-100 px-2 py-0.5 rounded" }, fontSize)),
                                 React.createElement("input", { type: "range", min: "10", max: "150", value: fontSize, onChange: (e) => setFontSize(parseInt(e.target.value)), className: "w-full h-1.5 bg-gray-300 rounded-lg appearance-none cursor-pointer accent-blue-500" }))))),
-                    React.createElement("button", { onClick: handleConfirm, className: "w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl shadow-lg shadow-blue-200 active:scale-[0.98] transition-all flex items-center justify-center gap-2" }, action === 'copy' ? React.createElement(React.Fragment, null,
+                    React.createElement("button", { onClick: handleConfirm, disabled: !image, className: "w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold py-4 rounded-2xl shadow-lg shadow-blue-200 active:scale-[0.98] transition-all flex items-center justify-center gap-2" }, action === 'copy' ? React.createElement(React.Fragment, null,
                         React.createElement(Icon, { name: "copy", size: 20 }),
                         " \u0E22\u0E37\u0E19\u0E22\u0E31\u0E19\u0E01\u0E32\u0E23\u0E04\u0E31\u0E14\u0E25\u0E2D\u0E01\u0E23\u0E39\u0E1B\u0E25\u0E07\u0E40\u0E04\u0E23\u0E37\u0E48\u0E2D\u0E07") : React.createElement(React.Fragment, null,
                         React.createElement(Icon, { name: "download", size: 20 }),
@@ -3949,7 +4008,7 @@ const DateEditorModal = ({ imageUrl, action, onClose, onComplete }) => {
                             React.createElement(Icon, { name: "loader", size: 18 }),
                             " \u0E01\u0E33\u0E25\u0E31\u0E07\u0E42\u0E2B\u0E25\u0E14\u0E23\u0E39\u0E1B\u0E20\u0E32\u0E1E\u0E15\u0E49\u0E19\u0E09\u0E1A\u0E31\u0E1A..."),
                         React.createElement("canvas", { ref: canvasRef, className: "max-w-full h-auto max-h-[35vh] md:max-h-[45vh] shadow-md", style: { display: image ? 'block' : 'none' } })),
-                    React.createElement("p", { className: "text-center text-xs text-gray-400 mt-3 font-medium" }, "\u0E23\u0E39\u0E1B\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07\u0E2A\u0E33\u0E2B\u0E23\u0E31\u0E1A\u0E01\u0E32\u0E23\u0E41\u0E01\u0E49\u0E44\u0E02 (\u0E23\u0E30\u0E1A\u0E1A\u0E08\u0E30\u0E1A\u0E31\u0E19\u0E17\u0E36\u0E01\u0E23\u0E39\u0E1B\u0E08\u0E23\u0E34\u0E07\u0E14\u0E49\u0E27\u0E22\u0E04\u0E27\u0E32\u0E21\u0E25\u0E30\u0E40\u0E2D\u0E35\u0E22\u0E14 100%)"))))));
+                    React.createElement("p", { className: "text-center text-xs text-gray-400 mt-3 font-medium" }, "ภาพตัวอย่าง · บันทึกที่ 960 × 1200 พิกเซล"))))));
 };
 // --- News Card Component ---
 const NewsCard = ({ item, onEdit, db, appId }) => {
